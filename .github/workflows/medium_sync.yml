@@ -1,9 +1,10 @@
 name: Medium Blog Syndication
 
 on:
-  schedule:
+  # [DISABLED: Avoid duplicate content syndication]
+  # schedule:
     # Runs daily at 12:00 UTC (Adjust to run shortly after your blog generation)
-    - cron: '0 12 * * *'
+    # - cron: '0 12 * * *'
   workflow_dispatch:
     inputs:
       days:

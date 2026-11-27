@@ -141,7 +141,7 @@ def generate_llms_txt():
     lines.append("## Store Overview")
     lines.append(f"- **Website**: {STORE_URL}")
     lines.append("- **Target Audience**: Women in the USA")
-    lines.append("- **Shipping**: Free US Shipping on eligible orders")
+    lines.append("- **Shipping**: Free US Shipping on orders $75+ ($6.95 standard under $75)")
     lines.append("- **Return Policy**: 7-Day Return Policy")
     lines.append("")
     

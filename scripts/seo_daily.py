@@ -678,7 +678,18 @@ def detect_cat(title, product_type='', tags=''):
 
 
 # ── Meta title (Google standard: ≤60 chars, US intent & sizing focused) ────────
-def build_meta_title(title, product_type='', tags=''):
+def _get_item_price(item):
+    """Return first variant price as float if available, else None."""
+    variants = item.get('variants') or []
+    if variants and isinstance(variants, list):
+        try:
+            return float(variants[0].get('price') or 0)
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def build_meta_title(title, product_type='', tags='', price=None):
     cat, word = detect_cat(title, product_type, tags)
     
     # Extract style keyword (e.g., Boho, Vintage, Casual, Floral, Summer)
@@ -689,19 +700,32 @@ def build_meta_title(title, product_type='', tags=''):
     
     # Dynamic sizing hint based on category
     sizing = "XS-3XL" if cat in ('Dresses', 'Tops', 'Bottoms', 'Outerwear', 'One-Pieces', 'Skirts') else "One Size"
+    free_ship_eligible = (price is not None and price >= 75.0)
     
-    # 1. Preferred High-CTR Long-Tail Format: [Title] - [Style] | US Size [Sizing] | Free Shipping
-    full = f"{title} - {found_style} | US Size {sizing} | Free Shipping"
-    if len(full) <= 60:
-        res = full
-    elif len(f"{title} | US Size {sizing} | Free US Shipping") <= 60:
-        res = f"{title} | US Size {sizing} | Free US Shipping"
-    elif len(f"{title} | Free US Shipping") <= 60:
-        res = f"{title} | Free US Shipping"
+    if free_ship_eligible:
+        full = f"{title} - {found_style} | US Size {sizing} | Free Shipping"
+        if len(full) <= 60:
+            res = full
+        elif len(f"{title} | US Size {sizing} | Free US Shipping") <= 60:
+            res = f"{title} | US Size {sizing} | Free US Shipping"
+        elif len(f"{title} | Free US Shipping") <= 60:
+            res = f"{title} | Free US Shipping"
+        else:
+            max_title_len = 60 - len(" | Free US Shipping")
+            truncated_title = title[:max_title_len].rsplit(' ', 1)[0] if ' ' in title[:max_title_len] else title[:max_title_len-1]
+            res = f"{truncated_title} | Free US Shipping"
     else:
-        max_title_len = 60 - len(" | Free US Shipping")
-        truncated_title = title[:max_title_len].rsplit(' ', 1)[0] if ' ' in title[:max_title_len] else title[:max_title_len-1]
-        res = f"{truncated_title} | Free US Shipping"
+        full = f"{title} - {found_style} | US Size {sizing}"
+        if len(full) <= 60:
+            res = full
+        elif len(f"{title} | US Size {sizing}") <= 60:
+            res = f"{title} | US Size {sizing}"
+        elif len(f"{title} | MeeeShop") <= 60:
+            res = f"{title} | MeeeShop"
+        else:
+            max_title_len = 60 - len(" | MeeeShop")
+            truncated_title = title[:max_title_len].rsplit(' ', 1)[0] if ' ' in title[:max_title_len] else title[:max_title_len-1]
+            res = f"{truncated_title} | MeeeShop"
         
     return GoogleQuestionFetcher.remove_disallowed_terms(res, allowed_brand=title)[:60]
 
@@ -716,10 +740,10 @@ def extract_keywords(text):
 
 # ── Meta description (Google standard: 155 chars) ──────────────────────────────
 META_DESC_TEMPLATES = [
-    "Shop {keywords_str} {word} at {brand}. Quality women's fashion with free US shipping & 7-day returns. Affordable, stylish, fast delivery.",
-    "Discover {keywords_str} {word} at {brand} — premium women's wear for comfort & style. Free US shipping. 7-day returns.",
-    "Get {keywords_str} women's {word} from {brand}. Trendy, affordable styles at great prices. Free shipping, 7-day returns. Shop today!",
-    "Premium {keywords_str} {word} from {brand}: quality women's fashion with free shipping & 7-day returns. Shop now!",
+    "Shop {keywords_str} {word} at MeeeShop. Quality women's fashion with free US shipping $75+ & 7-day returns. Stylish, fast US delivery.",
+    "Discover {keywords_str} {word} at MeeeShop — women's boutique fashion for comfort & style. Free US shipping $75+. Easy 7-day returns.",
+    "Get {keywords_str} women's {word} from MeeeShop. Trendy, flattering styles for US women. Free shipping $75+, 7-day returns. Shop today!",
+    "Shop {keywords_str} {word} from MeeeShop: boutique women's fashion with free US shipping over $75 & 7-day returns. Shop now!",
 ]
 
 def build_meta_desc(title, product_type='', tags='', gsc_keywords=None):
@@ -731,11 +755,7 @@ def build_meta_desc(title, product_type='', tags='', gsc_keywords=None):
     idx  = sum(ord(c) for c in title) % len(META_DESC_TEMPLATES)
     tpl  = META_DESC_TEMPLATES[idx]
     desc = tpl.format(title=title, brand=BRAND, word=word, keywords_str=keywords_str)
-    
-    if gsc_keywords:
-        kw_suffix = f" Perfect for {', '.join(gsc_keywords)}."
-        desc = truncate(desc, 155 - len(kw_suffix)) + kw_suffix
-        
+    # Note: raw gsc_keywords/PAA strings are intentionally NOT appended to meta descriptions to avoid off-topic snippets.
     return GoogleQuestionFetcher.remove_disallowed_terms(truncate(desc, 155), allowed_brand=title)[:155]
 
 
@@ -1218,7 +1238,7 @@ def build_templated_qa(title, cat, word):
             ("How should I wash and care for this {word}?", 
              "To maintain the fabric quality, we recommend hand washing or machine washing on a delicate cycle with cold water, then hanging or lying flat to dry."),
             ("What is the shipping cost and return policy?", 
-             "We offer free US shipping on orders over $50 and a hassle-free 7-day return policy on all eligible purchases.")
+             "We offer free US shipping on orders over $75 and a hassle-free 7-day return policy on all eligible purchases.")
         ],
         'Bottoms': [
             ("What is the rise and length of the {title}?", 
@@ -1234,7 +1254,7 @@ def build_templated_qa(title, cat, word):
             ("Does this {word} fit true to size?", 
              "Yes, the {title} fits true to size for standard layering. If you prefer an oversized fit, we suggest ordering one size up."),
             ("What returns and shipping options are available?", 
-             "This item qualifies for free US shipping (orders $50+) and is backed by our standard 7-day return policy.")
+             "This item qualifies for free US shipping (orders $75+) and is backed by our standard 7-day return policy.")
         ],
         'Skirts': [
             ("What is the length of the {title}?", 
@@ -1250,7 +1270,7 @@ def build_templated_qa(title, cat, word):
             ("How do I care for this {word}?", 
              "We suggest washing the {title} inside out in cold water on a gentle cycle, then hang drying to preserve the fabric and fit."),
             ("Is shipping free for this item?", 
-             "Yes, free US shipping is automatically applied to all orders over $50, and returns are accepted within 7 days.")
+             "Yes, free US shipping is automatically applied to all orders over $75, and returns are accepted within 7 days.")
         ],
         'Bags': [
             ("What are the dimensions of the {title}?", 
@@ -1274,7 +1294,7 @@ def build_templated_qa(title, cat, word):
             ("What are the care instructions for this {word}?", 
              "We recommend washing in cold water with similar colors and hang drying or laying flat to preserve the color and texture of the fabric."),
             ("What shipping and return policies apply?", 
-             "All orders over $50 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items.")
+             "All orders over $75 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items.")
         ]
     }
     
@@ -1376,7 +1396,7 @@ def build_description(product, force=False, gsc_keywords=None):
     intro = (
         f"<p><strong>Discover the {title} at {DISPLAY_BRAND}.</strong> This {word} combines "
         f"exceptional quality with style.{kw_phrase} "
-        f"Enjoy free US shipping and easy returns with our {RETURN_POLICY} on every order.</p>"
+        f"Enjoy free US shipping on orders $75+ and easy returns with our {RETURN_POLICY}.</p>"
     )
 
     # Extract and preserve existing genuine product bullet points & measurements
@@ -1396,7 +1416,7 @@ def build_description(product, force=False, gsc_keywords=None):
             f"  <li>Premium quality materials for lasting durability and comfort</li>\n"
             f"  <li>Stylish design that works for everyday wear and special occasions</li>\n"
             f"  <li>Perfect for women who value quality and fashion</li>\n"
-            f"  <li>Free shipping on all US orders</li>\n"
+            f"  <li>Free US shipping on orders $75+</li>\n"
             f"  <li>{RETURN_POLICY}</li>\n"
             f"  <li>Shop {word}s for women at {DISPLAY_BRAND}</li>\n"
             f"</ul>"
@@ -1776,7 +1796,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
       "name": "MeeeShop",
       "url": "{{ shop.url }}",
       "logo": {"@type": "ImageObject", "url": "{{ shop.url }}/cdn/shop/files/logo.png"},
-      "description": "Premium women's fashion with free US shipping and 7-day returns",
+      "description": "Premium women's fashion with free US shipping on orders over $75 and 7-day returns",
       "contactPoint": {"@type": "ContactPoint", "contactType": "Customer Service", "email": "support@meeeshop.com"},
       "sameAs": ["https://pinterest.com/meeeshop", "https://www.youtube.com/@meeeshop"]
     },
@@ -1936,7 +1956,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "What is the shipping cost and return policy?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "We offer free US shipping on orders over $50 and a hassle-free 7-day return policy on all eligible purchases."
+              "text": "We offer free US shipping on orders over $75 and a hassle-free 7-day return policy on all eligible purchases."
             }
           }
         {%- elsif cat == 'Bottoms' -%}
@@ -1986,7 +2006,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "What returns and shipping options are available?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "This item qualifies for free US shipping (orders $50+) and is backed by our standard 7-day return policy."
+              "text": "This item qualifies for free US shipping (orders $75+) and is backed by our standard 7-day return policy."
             }
           }
         {%- elsif cat == 'Skirts' -%}
@@ -2036,7 +2056,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "Is shipping free for this item?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes, free US shipping is automatically applied to all orders over $50, and returns are accepted within 7 days."
+              "text": "Yes, free US shipping is automatically applied to all orders over $75, and returns are accepted within 7 days."
             }
           }
         {%- elsif cat == 'Bags' -%}
@@ -2111,7 +2131,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "What shipping and return policies apply?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "All orders over $50 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items."
+              "text": "All orders over $75 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items."
             }
           }
         {%- endif -%}
@@ -2305,7 +2325,8 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
         tags = ''
 
     # ── Meta title (exact match) ──────────────────────────────────────────────
-    expected_meta_title = build_meta_title(title, ptype, tags)
+    item_price = _get_item_price(item) if item_type == "product" else None
+    expected_meta_title = build_meta_title(title, ptype, tags, price=item_price)
     cur_meta_title = existing_mfs.get('global.title_tag', {}).get('value', '')
     if cur_meta_title != expected_meta_title:
         mismatches.append({"field": "meta_title", "before": cur_meta_title, "after": expected_meta_title})
@@ -2314,8 +2335,8 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
     cur_meta_desc = existing_mfs.get('global.description_tag', {}).get('value', '')
     desc_ok = (
         "7-day return" in cur_meta_desc
-        and "free" in cur_meta_desc.lower()
-        and DISPLAY_BRAND in cur_meta_desc
+        and "$75" in cur_meta_desc
+        and "Perfect for " not in cur_meta_desc
         and 0 < len(cur_meta_desc) <= 155
         and not has_stale_return_policy(cur_meta_desc)
         and not GoogleQuestionFetcher.has_non_us_location(cur_meta_desc)
@@ -2505,7 +2526,7 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
     mismatches = validate_seo(product_updated, "product", existing_mfs, gsc_keywords=gsc_kw)
 
     meta_fix_needed = False
-    new_meta_title = build_meta_title(display_title, product.get('product_type', ''), product.get('tags', ''))
+    new_meta_title = build_meta_title(display_title, product.get('product_type', ''), product.get('tags', ''), price=_get_item_price(product_updated))
     new_meta_desc = build_meta_desc(display_title, product.get('product_type', ''), product.get('tags', ''), gsc_keywords=gsc_kw)
 
     for m in mismatches:
@@ -2894,7 +2915,7 @@ def main():
 
             new_meta_title = expected_mt
             new_meta_desc = truncate(
-                f"{title} - {DISPLAY_BRAND}.{kw_suffix} Premium women's fashion with free US shipping & 7-day returns.",
+                f"{title} at MeeeShop. Women's boutique fashion with free US shipping $75+ & 7-day returns.",
                 155
             )
             if args.dry_run:
@@ -2993,7 +3014,7 @@ def main():
 
                 new_meta_title = expected_mt
                 new_meta_desc = truncate(
-                    f"Shop {title} at {DISPLAY_BRAND}.{kw_suffix} Premium women's fashion with free US shipping & 7-day returns.",
+                    f"Shop {title} at MeeeShop. Women's boutique fashion with free US shipping $75+ & 7-day returns.",
                     155
                 )
                 if args.dry_run:
@@ -3170,7 +3191,7 @@ def main():
                     print(f"  [GSC] No queries found for article handle '{article['handle']}' in position 8-20 with CTR < 5%")
                 kw_suffix = f" {', '.join(gsc_kw)}." if gsc_kw else ""
                 new_meta_desc = truncate(
-                    f"{title} - {DISPLAY_BRAND} Blog.{kw_suffix} Women's fashion tips & styling guides with free shipping & 7-day returns.",
+                    f"{title} - MeeeShop Style Guide. Women's fashion tips & outfit ideas with free US shipping $75+.",
                     155
                 )
                 if args.dry_run:

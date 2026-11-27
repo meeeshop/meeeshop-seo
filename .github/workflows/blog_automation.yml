@@ -2,8 +2,7 @@ name: SEO Blog Automation
 
 on:
   schedule:
-    # Run 3 times a week: Tuesday, Thursday, and Sunday at 10:00 AM UTC (US morning readiness with auto category rotation)
-    - cron: '0 10 * * 0,2,4'
+    - cron: '0 10 * * 0'  # 1x/week high-quality US fashion guide
   workflow_dispatch:
     inputs:
       category:

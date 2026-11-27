@@ -2,10 +2,11 @@ name: Weekly Trend Blog Generator
 
 on:
   # Scheduled: Tuesday, Thursday, Saturday at 9 AM EST (14:00 UTC)
-  schedule:
-    - cron: '0 14 * * 2'  # Tuesday
-    - cron: '0 14 * * 4'  # Thursday
-    - cron: '0 14 * * 6'  # Saturday
+  # [DISABLED: Consolidated into weekly blog_automation.yml]
+  # schedule:
+    # - cron: '0 14 * * 2'  # Tuesday
+    # - cron: '0 14 * * 4'  # Thursday
+    # - cron: '0 14 * * 6'  # Saturday
 
   # Manual dispatch for full control
   workflow_dispatch:

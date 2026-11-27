@@ -1,9 +1,10 @@
 name: Google Discover Blog Experiment
 
 on:
-  schedule:
+  # [DISABLED: Prevent redundant AI blog volume]
+  # schedule:
     # Run 3 times a week: Monday, Wednesday, and Friday at 11:00 AM UTC (US morning readiness)
-    - cron: '0 11 * * 1,3,5'
+    # - cron: '0 11 * * 1,3,5'
   workflow_dispatch:
     inputs:
       category:
