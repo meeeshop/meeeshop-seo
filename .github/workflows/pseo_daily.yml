@@ -1,8 +1,9 @@
 name: pSEO Occasion Hubs Generator
 
 on:
-  schedule:
-    - cron: '0 3 */3 * *'  # Runs every 3 days at 03:00 UTC
+  # [DISABLED: Prevent scaled pSEO thin-page bloat]
+  # schedule:
+    # - cron: '0 3 */3 * *'  # Runs every 3 days at 03:00 UTC
   workflow_dispatch:
 
 permissions:

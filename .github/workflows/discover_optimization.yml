@@ -1,8 +1,9 @@
 name: Google Discover Optimization
 
 on:
-  schedule:
-    - cron: '0 4 * * 3'  # Every Wednesday at 4:00 AM UTC
+  # [DISABLED: Redundant blog optimization]
+  # schedule:
+    # - cron: '0 4 * * 3'  # Every Wednesday at 4:00 AM UTC
   workflow_dispatch:
     inputs:
       mode:
