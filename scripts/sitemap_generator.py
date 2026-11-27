@@ -604,23 +604,17 @@ def submit_sitemap_to_bing(sitemap_url: str):
 
 def fetch_and_submit_all_sitemaps(custom_image_sitemap_url: str):
     """
-    Submits ONLY the 2 master sitemaps to Google Search Console and Bing Webmaster API:
-      1. https://us.meeeshop.com/sitemap.xml (Shopify master index covering all products, collections, pages, blogs)
-      2. https://us.meeeshop.com/sitemap_images.xml (Custom rich image sitemap)
+    Submits ONLY the native Shopify master sitemap (https://us.meeeshop.com/sitemap.xml)
+    to Google Search Console and Bing Webmaster API.
 
-    Never unpacks or submits child sitemaps (e.g. sitemap_products_1.xml),
-    as Google and Bing automatically discover and crawl child sitemaps from sitemap.xml.
+    Note: /sitemap_images.xml 301-redirects to cdn.shopify.com (cross-domain), which
+    causes Google Search Console to report a redirect error. Shopify's native sitemap.xml
+    already includes product images (<image:image>) with 0 GSC errors.
     """
     sitemap_index_url = f"{STORE_URL}/sitemap.xml"
-    sitemaps_to_submit = [sitemap_index_url, custom_image_sitemap_url]
-    
-    print(f"Submitting {len(sitemaps_to_submit)} master sitemaps to Search Engines (Google & Bing):")
-    for sm in sitemaps_to_submit:
-        print(f"  - {sm}")
-        
-    for sm in sitemaps_to_submit:
-        submit_sitemap_to_gsc(sm)
-        submit_sitemap_to_bing(sm)
+    print(f"Submitting master sitemap to Search Engines (Google & Bing): {sitemap_index_url}")
+    submit_sitemap_to_gsc(sitemap_index_url)
+    submit_sitemap_to_bing(sitemap_index_url)
 
 
 # ── Main Execution ───────────────────────────────────────────────────────────
