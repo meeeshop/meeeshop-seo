@@ -49,6 +49,11 @@ on:
         required: false
         default: ''
         type: string
+      limit:
+        description: 'Max products to process (e.g. 5 to test in force mode; leave blank for all)'
+        required: false
+        default: ''
+        type: string
 
 env:
   PYTHONUTF8: "1"
@@ -105,8 +110,9 @@ jobs:
           MODE="${{ steps.detect.outputs.mode }}"
           RESOURCE="${{ github.event.inputs.resource || 'all' }}"
           HANDLE="${{ github.event.inputs.handle }}"
+          LIMIT="${{ github.event.inputs.limit }}"
           
-          if [ -n "$HANDLE" ]; then
+          if [ -n "$HANDLE" ] || [ -n "$LIMIT" ]; then
             echo "batches_json=[{\"resource\":\"$RESOURCE\",\"batch_index\":0}]" >> "$GITHUB_OUTPUT"
           elif [ "$MODE" = "force" ]; then
             JSON="["
@@ -233,6 +239,7 @@ jobs:
           ENCRYPTION_KEY_FALLBACK: ${{ secrets.ENCRYPTION_KEY_FALLBACK }}
           ONLY_IMAGES: ${{ github.event.inputs.only_images }}
           HANDLE: ${{ github.event.inputs.handle }}
+          LIMIT: ${{ github.event.inputs.limit }}
         run: |
           MODE="${{ needs.setup.outputs.mode }}"
           echo "Running SEO automation in $MODE mode for ${{ matrix.resource }} (batch index ${{ matrix.batch_index }})..."
@@ -243,6 +250,9 @@ jobs:
           fi
           if [ -n "$HANDLE" ]; then
             CMD="$CMD --handle \"$HANDLE\""
+          fi
+          if [ -n "$LIMIT" ]; then
+            CMD="$CMD --limit $LIMIT"
           fi
           
           eval $CMD

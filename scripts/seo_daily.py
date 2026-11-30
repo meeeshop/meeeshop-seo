@@ -50,6 +50,14 @@ except ImportError:
         GoogleQuestionFetcher = None
 
 try:
+    from ai_client import generate as ai_generate
+except ImportError:
+    try:
+        from scripts.ai_client import generate as ai_generate
+    except Exception:
+        ai_generate = None
+
+try:
     STORE = get_secret("SHOPIFY_STORE") or os.getenv("SHOPIFY_STORE", "us-meeeshop.myshopify.com")
     TOKEN = get_secret("SHOPIFY_ACCESS_TOKEN") or os.getenv("SHOPIFY_ACCESS_TOKEN", "")
 except Exception:
@@ -689,45 +697,37 @@ def _get_item_price(item):
     return None
 
 
-def build_meta_title(title, product_type='', tags='', price=None):
-    cat, word = detect_cat(title, product_type, tags)
-    
-    # Extract style keyword (e.g., Boho, Vintage, Casual, Floral, Summer)
-    style_keywords = {'boho', 'vintage', 'floral', 'summer', 'casual', 'elegant', 'chic', 'retro', 'cozy', 'oversized', 'knit', 'denim', 'linen', 'silk', 'lace', 'print', 'solid'}
-    title_lower = title.lower()
-    tag_lower = (tags or '').lower()
-    found_style = next((s.title() for s in style_keywords if s in title_lower or s in tag_lower), cat)
-    
-    # Dynamic sizing hint based on category
-    sizing = "XS-3XL" if cat in ('Dresses', 'Tops', 'Bottoms', 'Outerwear', 'One-Pieces', 'Skirts') else "One Size"
+def build_meta_title(title, product_type='', tags='', price=None, size_label=None):
+    """Build a commercial <=60-char meta title without inaccurate hardcoded size ranges."""
     free_ship_eligible = (price is not None and price >= 75.0)
-    
+    candidates = []
+    if size_label and free_ship_eligible:
+        candidates.append(f"{title} | {size_label} | Free US Shipping")
     if free_ship_eligible:
-        full = f"{title} - {found_style} | US Size {sizing} | Free Shipping"
-        if len(full) <= 60:
-            res = full
-        elif len(f"{title} | US Size {sizing} | Free US Shipping") <= 60:
-            res = f"{title} | US Size {sizing} | Free US Shipping"
-        elif len(f"{title} | Free US Shipping") <= 60:
-            res = f"{title} | Free US Shipping"
+        candidates.append(f"{title} | Free US Shipping")
+    if size_label:
+        candidates.append(f"{title} | {size_label} | MeeeShop")
+        candidates.append(f"{title} | {size_label}")
+    candidates.append(f"{title} | MeeeShop")
+
+    res = None
+    for cand in candidates:
+        if len(cand) <= 60:
+            res = cand
+            break
+
+    if not res:
+        suffix = " | Free US Shipping" if free_ship_eligible and len(title) > 35 else " | MeeeShop"
+        max_title_len = 60 - len(suffix)
+        if len(title) <= 60:
+            res = title
         else:
-            max_title_len = 60 - len(" | Free US Shipping")
-            truncated_title = title[:max_title_len].rsplit(' ', 1)[0] if ' ' in title[:max_title_len] else title[:max_title_len-1]
-            res = f"{truncated_title} | Free US Shipping"
-    else:
-        full = f"{title} - {found_style} | US Size {sizing}"
-        if len(full) <= 60:
-            res = full
-        elif len(f"{title} | US Size {sizing}") <= 60:
-            res = f"{title} | US Size {sizing}"
-        elif len(f"{title} | MeeeShop") <= 60:
-            res = f"{title} | MeeeShop"
-        else:
-            max_title_len = 60 - len(" | MeeeShop")
-            truncated_title = title[:max_title_len].rsplit(' ', 1)[0] if ' ' in title[:max_title_len] else title[:max_title_len-1]
-            res = f"{truncated_title} | MeeeShop"
-        
-    return GoogleQuestionFetcher.remove_disallowed_terms(res, allowed_brand=title)[:60]
+            truncated = title[:max_title_len].rsplit(' ', 1)[0] if ' ' in title[:max_title_len] else title[:max_title_len]
+            res = f"{truncated}{suffix}"
+
+    if GoogleQuestionFetcher and hasattr(GoogleQuestionFetcher, 'remove_disallowed_terms'):
+        res = GoogleQuestionFetcher.remove_disallowed_terms(res, allowed_brand=title)
+    return res[:60]
 
 
 
@@ -1316,15 +1316,210 @@ def build_qa_html(qa_list):
 
 
 # ── SEO description with keywords + size chart ───────────────────────────────
+_BOILERPLATE_MARKERS = (
+    "Why Choose the ",
+    "Premium quality materials for lasting durability and comfort",
+    "Looking for quality women's fashion and accessories?",
+    "combines exceptional quality with style.",
+)
+
+
+def _has_legacy_boilerplate(html: str) -> bool:
+    """Detect whether body_html contains old repetitive SEO template boilerplate."""
+    if not html:
+        return False
+    if any(marker in html for marker in _BOILERPLATE_MARKERS):
+        return True
+    if "Discover the " in html and "meeeshop-qa-section" in html:
+        return True
+    return False
+
+
+def _strip_templated_boilerplate(html: str) -> str:
+    """Remove legacy boilerplate intro, 'Why Choose', generic feature bullets, and templated QA/styling blocks."""
+    if not html:
+        return ""
+    cleaned = clean_legacy_query_injections(html)
+    # Old "Discover the ... at us.meeeshop" intro paragraph
+    cleaned = re.sub(
+        r'<p\b[^>]*>\s*<strong>\s*Discover the\b[\s\S]*?</p>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Old "Why Choose the ..." heading + following 1-2 boilerplate paragraphs
+    cleaned = re.sub(
+        r'<h3\b[^>]*>\s*Why Choose the\b[\s\S]*?</h3>\s*(?:<p\b[^>]*>[\s\S]*?</p>\s*){1,2}',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Generic fallback "Product Features" block
+    cleaned = re.sub(
+        r'<h3\b[^>]*>\s*Product Features\s*</h3>\s*<ul\b[^>]*>(?:(?!</ul>)[\s\S])*?Premium quality materials for lasting durability[\s\S]*?</ul>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Old templated Styling Tips & FAQ blocks
+    cleaned = re.sub(
+        r'<h3\b[^>]*>\s*(?:Styling Tips|Outfit Ideas)[^<]*</h3>\s*<ul\b[^>]*>[\s\S]*?</ul>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r'<h3\b[^>]*>\s*Frequently Asked Questions\s*</h3>\s*<div\b[^>]*class=[\'"]meeeshop-qa-section[\'"][^>]*>[\s\S]*?</div>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(r'\n{3,}', '\n\n', cleaned).strip()
+
+
+def _extract_variant_context(product: dict) -> dict:
+    """Extract actual stocked sizes, colors, and a concise size-range label from product variants."""
+    sizes, colors = [], []
+    options = product.get('options') or []
+    size_idx, color_idx = None, None
+    for idx, opt in enumerate(options):
+        name = (opt.get('name') or '').lower()
+        if 'size' in name:
+            size_idx = idx + 1
+        elif 'color' in name or 'colour' in name or 'wash' in name:
+            color_idx = idx + 1
+
+    for v in product.get('variants') or []:
+        for i, key in enumerate(('option1', 'option2', 'option3'), 1):
+            val = (v.get(key) or '').strip()
+            if not val or val.lower() in ('default title', 'default', 'title'):
+                continue
+            if size_idx == i and val not in sizes:
+                sizes.append(val)
+            elif color_idx == i and val not in colors:
+                colors.append(val)
+
+    size_label = None
+    if len(sizes) >= 2:
+        first_s, last_s = sizes[0].upper(), sizes[-1].upper()
+        if any(p in first_s + last_s for p in ('1X', '2X', '3X', 'XL')):
+            size_label = f"{sizes[0]}-{sizes[-1]}"
+        elif all(re.match(r'^(XXS|XS|S|M|L|XL|XXL)$', s.upper()) for s in (first_s, last_s)):
+            size_label = f"US {first_s}-{last_s}"
+        elif '/' in sizes[0] or sizes[0].isdigit():
+            size_label = f"Sizes {sizes[0]}-{sizes[-1]}"
+    elif len(sizes) == 1 and sizes[0].lower() not in ('one size', 'os', 'one-size'):
+        size_label = f"Size {sizes[0]}"
+
+    return {"sizes": sizes[:12], "colors": colors[:8], "size_label": size_label}
+
+
+def _body_needs_upgrade(body_html: str, is_apparel: bool) -> bool:
+    """Single source of truth for whether a product description needs generation or cleanup."""
+    if not body_html:
+        return True
+    if has_stale_return_policy(body_html) or _has_legacy_boilerplate(body_html):
+        return True
+    if "Perfect if you are looking for" in body_html:
+        return True
+    if is_apparel and not has_size_table(body_html):
+        return True
+    if len(strip_html(body_html)) < 150:
+        return True
+    return False
+
+
+def _sanitize_ai_text(text: str, title: str) -> str:
+    """Clean AI output and strip disallowed non-US or competitor terms."""
+    cleaned = re.sub(r'\s+', ' ', (text or '')).strip()
+    if GoogleQuestionFetcher and hasattr(GoogleQuestionFetcher, 'remove_disallowed_terms'):
+        cleaned = GoogleQuestionFetcher.remove_disallowed_terms(cleaned, allowed_brand=title)
+    return cleaned
+
+
+def _generate_ai_product_copy(product: dict, cat: str, word: str,
+                              existing_bullets: list[str], custom_prose: str,
+                              vetted_keywords: list[str]) -> dict | None:
+    """Generate concise, grounded, product-specific intro, styling notes, and 1-2 real FAQs."""
+    if not ai_generate:
+        return None
+
+    title = product.get('title', '').strip()
+    vendor = (product.get('vendor') or '').strip()
+    ptype = (product.get('product_type') or '').strip()
+    tags = (product.get('tags') or '').strip()
+    vctx = _extract_variant_context(product)
+
+    specs_text = "\n".join(f"- {b}" for b in existing_bullets[:10]) if existing_bullets else "None provided"
+    prose_text = strip_html(custom_prose)[:400] if custom_prose else "None"
+
+    prompt = (
+        "You are an ecommerce copywriter for a US women's boutique (us.meeeshop.com).\n"
+        "Write concise, grounded, product-specific copy ONLY from the facts below. Do NOT invent measurements or fabrics.\n\n"
+        f"Product Title: {title}\n"
+        f"Brand/Vendor: {vendor or 'Boutique'}\n"
+        f"Category: {cat} ({ptype or word})\n"
+        f"Available Colors: {', '.join(vctx['colors']) or 'As shown'}\n"
+        f"Available Sizes: {', '.join(vctx['sizes']) or 'Standard'}\n"
+        f"Tags: {tags[:200]}\n"
+        f"Search Keywords: {', '.join(vetted_keywords[:3]) or 'None'}\n"
+        f"Existing Specs:\n{specs_text}\n"
+        f"Vendor Notes: {prose_text}\n\n"
+        "Return ONLY valid JSON with these exact keys:\n"
+        "{\n"
+        '  "intro": "2 concise sentences (40-70 words total) describing THIS specific item\'s cut, fabric, wash/color, and best wear occasions.",\n'
+        '  "styling_notes": ["2 short, concrete outfit/fit tips specific to this silhouette/fabric (max 20 words each)"],\n'
+        '  "faqs": [{"q": "1 specific fit/fabric/care question a buyer asks about this exact item", "a": "1-2 sentence factual answer grounded in the specs"}]\n'
+        "}\n\n"
+        "STRICT RULES:\n"
+        "- BANNED phrases: 'Discover the', 'Why Choose', 'elevate your wardrobe', 'combines quality with style', 'effortless charm', 'must-have staple', 'free shipping', 'return policy', '7-day'.\n"
+        "- Keep faqs to 1-2 items max, and NEVER ask about shipping or returns."
+    )
+
+    raw = ai_generate(prompt, max_tokens=500, temperature=0.6, category="seo")
+    if not raw:
+        return None
+
+    # Extract JSON object cleanly
+    match = re.search(r'\{[\s\S]*\}', raw)
+    if not match:
+        return None
+    try:
+        data = json.loads(match.group(0))
+    except Exception:
+        return None
+
+    intro = _sanitize_ai_text(data.get("intro", ""), title)
+    if len(intro) < 40:
+        return None
+
+    notes = []
+    for n in (data.get("styling_notes") or [])[:3]:
+        nc = _sanitize_ai_text(str(n), title)
+        if nc and len(nc) > 12:
+            notes.append(nc)
+
+    faqs = []
+    for item in (data.get("faqs") or [])[:2]:
+        if isinstance(item, dict):
+            q = _sanitize_ai_text(item.get("q", ""), title)
+            a = _sanitize_ai_text(item.get("a", ""), title)
+            if q and a and "return" not in q.lower() and "shipping" not in q.lower():
+                faqs.append((q, a))
+
+    return {"intro": intro, "styling_notes": notes, "faqs": faqs}
+
+
 def build_description(product, force=False, gsc_keywords=None):
-    title     = product['title']
-    html_body = clean_legacy_query_injections(product.get('body_html', '') or '')
+    """Build a concise, product-specific description preserving real vendor specs and size tables."""
+    title = product['title']
+    raw_html = product.get('body_html', '') or ''
     cat, word = detect_cat(title, product.get('product_type', ''), product.get('tags', ''))
-    
+
+    # Strip old repetitive boilerplate before inspecting genuine custom prose / specs
+    cleaned_source = _strip_templated_boilerplate(raw_html)
     if cat not in APPAREL_CATEGORIES:
-        html_body = remove_clothing_size_table(html_body)
-        
-    existing_plain = strip_html(html_body)
+        cleaned_source = remove_clothing_size_table(cleaned_source)
 
     # Filter and vet GSC/Google suggestions to only fashion-relevant terms
     vetted_keywords = []
@@ -1333,130 +1528,54 @@ def build_description(product, force=False, gsc_keywords=None):
             kw_str = str(kw).strip()
             if not kw_str:
                 continue
-            if hasattr(GoogleQuestionFetcher, 'is_fashion_relevant'):
+            if GoogleQuestionFetcher and hasattr(GoogleQuestionFetcher, 'is_fashion_relevant'):
                 if GoogleQuestionFetcher.is_fashion_relevant(kw_str, allowed_brand=title):
                     vetted_keywords.append(kw_str)
-            elif not GoogleQuestionFetcher.has_non_us_location(kw_str):
+            elif not GoogleQuestionFetcher or not GoogleQuestionFetcher.has_non_us_location(kw_str):
                 vetted_keywords.append(kw_str)
 
-    # Check if the product already has the standard SEO template
-    has_template = ("Discover the" in html_body and "Why Choose" in html_body)
-    
-    # Check if the product has a custom written narrative prose paragraph (not just bullet points)
-    existing_custom_para = extract_custom_paragraphs(html_body)
+    existing_custom_para = extract_custom_paragraphs(cleaned_source)
     has_custom_prose = len(strip_html(existing_custom_para)) >= 150
+    existing_bullets = extract_existing_bullets(cleaned_source)
+    existing_table = extract_size_table(cleaned_source) if cat in APPAREL_CATEGORIES else ''
 
-    # If the product already has the full template, preserve the body, ensure return policy & styling/FAQs
-    if has_template and not force:
-        cleaned_body = clean_return_policy(html_body)
-        if cat in APPAREL_CATEGORIES and not has_size_table(cleaned_body):
-            size_chart = build_size_chart(word)
-            cleaned_body = cleaned_body.strip() + "\n\n" + size_chart
-        cleaned_body = integrate_styling_tips(cleaned_body, title, cat, word, relevant_keywords=vetted_keywords)
-        if "Frequently Asked Questions" not in cleaned_body:
-            qa_list = build_templated_qa(title, cat, word)
-            qa_html = build_qa_html(qa_list)
-            cleaned_body = cleaned_body.strip() + "\n\n" + qa_html
-        return clean_legacy_query_injections(cleaned_body)
-
-    # If the product has a rich human-written custom prose paragraph (and not forced to overwrite)
+    # Preserve genuine human-written copy when not forcing a full rewrite
     if has_custom_prose and not force:
-        cleaned_body = clean_return_policy(html_body)
-        if cat in APPAREL_CATEGORIES:
-            if not has_size_table(cleaned_body):
-                size_chart = build_size_chart(word)
-                cleaned_body = cleaned_body.strip() + "\n\n" + size_chart
-        cleaned_body = integrate_styling_tips(cleaned_body, title, cat, word, relevant_keywords=vetted_keywords)
-        if "Frequently Asked Questions" not in cleaned_body:
-            qa_list = build_templated_qa(title, cat, word)
-            qa_html = build_qa_html(qa_list)
-            cleaned_body = cleaned_body.strip() + "\n\n" + qa_html
-        return clean_legacy_query_injections(cleaned_body)
+        preserved = clean_return_policy(cleaned_source)
+        if cat in APPAREL_CATEGORIES and not has_size_table(preserved):
+            preserved = preserved.strip() + "\n\n" + build_size_chart(word)
+        return clean_legacy_query_injections(preserved)
 
-    # Build rich keyword-infused SEO description while preserving all genuine specs, bullets, and measurements
-    tags = product.get('tags', '') or ''
-    tag_list = [t.strip() for t in tags.split(',') if t.strip()]
-
-    keyword_candidate = None
-    if vetted_keywords:
-        keyword_candidate = vetted_keywords[0]
-    elif tag_list:
-        candidate = next((t for t in tag_list if t.lower() != title.lower() and len(t) > 3), None)
-        if candidate:
-            keyword_candidate = candidate
-
-    if keyword_candidate and keyword_candidate.lower() not in title.lower():
-        kw_clean = keyword_candidate.lower()
-        if kw_clean.endswith('s') and not kw_clean.endswith(('ss', 'us', 'jeans', 'pants', 'shorts', 'leggings')):
-            kw_clean = kw_clean[:-1]
-        kw_phrase = f" Whether you are looking for an everyday {kw_clean} or a versatile staple to elevate your look, this piece delivers effortless charm."
-    else:
-        kw_phrase = f" Perfect for women looking for high-quality {word}s that transition effortlessly from day to night."
-
-    intro = (
-        f"<p><strong>Discover the {title} at {DISPLAY_BRAND}.</strong> This {word} combines "
-        f"exceptional quality with style.{kw_phrase} "
-        f"Enjoy free US shipping on orders $75+ and easy returns with our {RETURN_POLICY}.</p>"
+    ai_copy = _generate_ai_product_copy(
+        product, cat, word, existing_bullets, existing_custom_para, vetted_keywords
     )
 
-    # Extract and preserve existing genuine product bullet points & measurements
-    existing_bullets = extract_existing_bullets(html_body)
+    body_parts = []
+    if ai_copy:
+        body_parts.append(f"<p>{ai_copy['intro']}</p>")
+    elif existing_custom_para:
+        body_parts.append(existing_custom_para)
+    else:
+        # Clean, single-sentence factual fallback (no multi-paragraph boilerplate)
+        vctx = _extract_variant_context(product)
+        color_note = f" Available in {', '.join(vctx['colors'][:4])}." if vctx['colors'] else ""
+        body_parts.append(f"<p><strong>{title}</strong> — designed for comfortable everyday wear.{color_note}</p>")
+
     if existing_bullets:
         bullet_items = "\n".join(f"  <li>{b}</li>" for b in existing_bullets)
-        features = (
-            f"<h3>Product Details & Features</h3>\n"
-            f"<ul>\n"
-            f"{bullet_items}\n"
-            f"</ul>"
-        )
-    else:
-        features = (
-            f"<h3>Product Features</h3>\n"
-            f"<ul>\n"
-            f"  <li>Premium quality materials for lasting durability and comfort</li>\n"
-            f"  <li>Stylish design that works for everyday wear and special occasions</li>\n"
-            f"  <li>Perfect for women who value quality and fashion</li>\n"
-            f"  <li>Free US shipping on orders $75+</li>\n"
-            f"  <li>{RETURN_POLICY}</li>\n"
-            f"  <li>Shop {word}s for women at {DISPLAY_BRAND}</li>\n"
-            f"</ul>"
-        )
+        body_parts.append(f"<h3>Product Details &amp; Specs</h3>\n<ul>\n{bullet_items}\n</ul>")
 
-    why_choose = (
-        f"<h3>Why Choose the {title} at {DISPLAY_BRAND}?</h3>\n"
-        f"<p>Looking for quality women's fashion and accessories? Our curated selection of {word}s features "
-        f"quality that lasts. Whether you're shopping for everyday essentials or something special, "
-        f"we have options for every style and budget.</p>\n"
-        f"<p><strong>Shop {word}s for women. Free US shipping. {RETURN_POLICY}. "
-        f"Shop {DISPLAY_BRAND} today.</strong></p>"
-    )
+    if ai_copy and ai_copy["styling_notes"]:
+        note_items = "\n".join(f"  <li>{n}</li>" for n in ai_copy["styling_notes"])
+        body_parts.append(f"<h3>Fit &amp; Styling Notes</h3>\n<ul>\n{note_items}\n</ul>")
 
-    # Preserve existing size table verbatim for apparel; otherwise build standard one for apparel
-    existing_table = extract_size_table(html_body)
-    if cat not in APPAREL_CATEGORIES:
-        size_chart = ''
-    else:
-        if existing_table:
-            size_chart = existing_table
-        else:
-            size_chart = build_size_chart(word)
+    if cat in APPAREL_CATEGORIES:
+        body_parts.append(existing_table if existing_table else build_size_chart(word))
 
-    body_parts = [intro]
-    if existing_custom_para:
-        body_parts.append(existing_custom_para)
-    body_parts.append(features)
-    if size_chart:
-        body_parts.append(size_chart)
-    body_parts.append(why_choose)
+    if ai_copy and ai_copy["faqs"]:
+        body_parts.append(build_qa_html(ai_copy["faqs"]))
 
-    final_body = "\n\n".join(body_parts)
-    final_body = integrate_styling_tips(final_body, title, cat, word, relevant_keywords=vetted_keywords)
-
-    if "Frequently Asked Questions" not in final_body:
-        qa_list = build_templated_qa(title, cat, word)
-        qa_html = build_qa_html(qa_list)
-        final_body = final_body.strip() + "\n\n" + qa_html
-
+    final_body = "\n\n".join(part for part in body_parts if part and part.strip())
     return clean_legacy_query_injections(clean_return_policy(final_body))
 
 
@@ -2326,7 +2445,8 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
 
     # ── Meta title (exact match) ──────────────────────────────────────────────
     item_price = _get_item_price(item) if item_type == "product" else None
-    expected_meta_title = build_meta_title(title, ptype, tags, price=item_price)
+    size_label = _extract_variant_context(item)['size_label'] if item_type == "product" else None
+    expected_meta_title = build_meta_title(title, ptype, tags, price=item_price, size_label=size_label)
     cur_meta_title = existing_mfs.get('global.title_tag', {}).get('value', '')
     if cur_meta_title != expected_meta_title:
         mismatches.append({"field": "meta_title", "before": cur_meta_title, "after": expected_meta_title})
@@ -2354,29 +2474,13 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
         has_stale_body  = has_stale_return_policy(body_html)
         cat, word = detect_cat(title, ptype, tags)
         is_apparel = cat in APPAREL_CATEGORIES
-        table_ok = has_table if is_apparel else True
-
-        has_intro = ("Discover the" in body_html) or (len(strip_html(extract_custom_paragraphs(body_html))) >= 150)
-        has_features = ("Product Features" in body_html) or ("Product Details" in body_html) or bool(extract_existing_bullets(body_html))
-        has_faq = "Frequently Asked Questions" in body_html
-        has_styling = "Styling Tips" in body_html or "Outfit Ideas" in body_html
-
-        body_ok = (
-            has_intro
-            and has_features
-            and table_ok
-            and not has_stale_body
-            and plain_len >= 250
-            and has_faq
-            and has_styling
-        )
+        body_ok = not _body_needs_upgrade(body_html, is_apparel)
 
         if not body_ok:
-            new_desc = build_description(item, force=True, gsc_keywords=gsc_keywords)
             mismatches.append({
                 "field": "body_html",
-                "before": f"{plain_len} chars, table={has_table}, intro={has_intro}, stale={has_stale_body}",
-                "after": f"{len(strip_html(new_desc))} chars"
+                "before": f"{plain_len} chars, table={has_table}, stale={has_stale_body}, boilerplate={_has_legacy_boilerplate(body_html)}",
+                "after": "needs product-specific upgrade"
             })
 
         # Image ALTs: check each image
@@ -2448,35 +2552,21 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
             stats['titles'] += 1
             changes.append({"field": "title", "before": old_title, "after": new_title})
 
-        # ── 2. Body description: rewrite in force/weekly mode OR if stale/missing template ─────
+        # ── 2. Body description: rewrite in force mode OR if stale/boilerplate/incomplete ─────
         body_html = product.get('body_html', '') or ''
         plain_len = len(strip_html(body_html))
         has_table = has_size_table(body_html)
-        has_stale_body  = has_stale_return_policy(body_html)
+        has_stale_body = has_stale_return_policy(body_html)
         cat, word = detect_cat(old_title, product.get('product_type', ''), product.get('tags', ''))
         is_apparel = cat in APPAREL_CATEGORIES
-        table_ok = has_table if is_apparel else True
 
-        has_intro = ("Discover the" in body_html) or (len(strip_html(extract_custom_paragraphs(body_html))) >= 150)
-        has_features = ("Product Features" in body_html) or ("Product Details" in body_html) or bool(extract_existing_bullets(body_html))
-        has_faq = "Frequently Asked Questions" in body_html
-        has_styling = "Styling Tips" in body_html or "Outfit Ideas" in body_html
-
-        needs_body_rewrite = (
-            force
-            or plain_len < 250
-            or has_stale_body
-            or not has_intro
-            or not has_features
-            or not has_faq
-            or not has_styling
-            or not table_ok
-        )
+        needs_body_rewrite = force or _body_needs_upgrade(body_html, is_apparel)
 
         if needs_body_rewrite:
-            new_body = build_description(product, force=force, gsc_keywords=gsc_kw)
+            product_for_desc = {**product, **prod_updates}
+            new_body = build_description(product_for_desc, force=force, gsc_keywords=gsc_kw)
             if new_body.strip() != body_html.strip():
-                missing.append(f"body_html ({plain_len} chars, table={has_table}, stale={has_stale_body}, intro={has_intro})")
+                missing.append(f"body_html ({plain_len} chars, table={has_table}, stale={has_stale_body}, boilerplate={_has_legacy_boilerplate(body_html)})")
                 prod_updates['body_html'] = new_body
                 stats['descriptions'] += 1
                 changes.append({
@@ -2485,7 +2575,7 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
                     "after": f"{len(strip_html(new_body))} chars"
                 })
                 if gsc_kw:
-                    print(f"  + Injected GSC keywords (bolded in description): {gsc_kw}")
+                    print(f"  + Updated product-specific description (GSC={gsc_kw})")
 
         # ── 3. URL handle + redirect ──────────────────────────────────────────────
         final_title  = prod_updates.get('title', old_title)
@@ -2526,7 +2616,8 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
     mismatches = validate_seo(product_updated, "product", existing_mfs, gsc_keywords=gsc_kw)
 
     meta_fix_needed = False
-    new_meta_title = build_meta_title(display_title, product.get('product_type', ''), product.get('tags', ''), price=_get_item_price(product_updated))
+    size_label = _extract_variant_context(product_updated)['size_label']
+    new_meta_title = build_meta_title(display_title, product.get('product_type', ''), product.get('tags', ''), price=_get_item_price(product_updated), size_label=size_label)
     new_meta_desc = build_meta_desc(display_title, product.get('product_type', ''), product.get('tags', ''), gsc_keywords=gsc_kw)
 
     for m in mismatches:
@@ -2547,7 +2638,7 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
                     "after": m['after'][:80] + "..."
                 })
         elif m['field'] == 'body_html':
-            if not only_images:
+            if not only_images and 'body_html' not in prod_updates:
                 missing.append("body_html mismatch")
                 new_body = build_description(product_updated, force=True, gsc_keywords=gsc_kw)
                 if not dry_run:
@@ -2800,13 +2891,14 @@ def main():
             products = [p for p in products if p.get('handle') == args.handle]
         else:
             total_fetched = len(products)
-            if mode == 'force' and args.batch_size > 0:
+            if args.limit and args.limit > 0:
+                products = products[:args.limit]
+                print(f"  Fetched {total_fetched} products total; capped to --limit {args.limit} ({len(products)} products)")
+            elif mode == 'force' and args.batch_size > 0:
                 start = args.batch_index * args.batch_size
                 end   = start + args.batch_size
                 products = products[start:end]
                 print(f"  Fetched {total_fetched} products total; processing batch {args.batch_index} [{start}:{end}] = {len(products)} products")
-            elif args.limit:
-                products = products[:args.limit]
         print(f"  Found {len(products)} products\n")
 
     pages = []
