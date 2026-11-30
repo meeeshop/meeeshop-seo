@@ -1321,6 +1321,7 @@ _BOILERPLATE_MARKERS = (
     "Premium quality materials for lasting durability and comfort",
     "Looking for quality women's fashion and accessories?",
     "combines exceptional quality with style.",
+    "designed for comfortable everyday wear.",
 )
 
 
@@ -1343,6 +1344,13 @@ def _strip_templated_boilerplate(html: str) -> str:
     # Old "Discover the ... at us.meeeshop" intro paragraph
     cleaned = re.sub(
         r'<p\b[^>]*>\s*<strong>\s*Discover the\b[\s\S]*?</p>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Minimal fallback sentence if previously generated without AI
+    cleaned = re.sub(
+        r'<p\b[^>]*>\s*<strong>[\s\S]*?</strong>\s*[—\-]+\s*designed for comfortable everyday wear\.[\s\S]*?</p>\s*',
         '',
         cleaned,
         flags=re.IGNORECASE,
@@ -1430,11 +1438,8 @@ def _body_needs_upgrade(body_html: str, is_apparel: bool) -> bool:
 
 
 def _sanitize_ai_text(text: str, title: str) -> str:
-    """Clean AI output and strip disallowed non-US or competitor terms."""
-    cleaned = re.sub(r'\s+', ' ', (text or '')).strip()
-    if GoogleQuestionFetcher and hasattr(GoogleQuestionFetcher, 'remove_disallowed_terms'):
-        cleaned = GoogleQuestionFetcher.remove_disallowed_terms(cleaned, allowed_brand=title)
-    return cleaned
+    """Clean AI output whitespace without stripping English prepositions."""
+    return re.sub(r'\s+', ' ', (text or '')).strip()
 
 
 def _generate_ai_product_copy(product: dict, cat: str, word: str,
@@ -1465,47 +1470,55 @@ def _generate_ai_product_copy(product: dict, cat: str, word: str,
         f"Search Keywords: {', '.join(vetted_keywords[:3]) or 'None'}\n"
         f"Existing Specs:\n{specs_text}\n"
         f"Vendor Notes: {prose_text}\n\n"
-        "Return ONLY valid JSON with these exact keys:\n"
-        "{\n"
-        '  "intro": "2 concise sentences (40-70 words total) describing THIS specific item\'s cut, fabric, wash/color, and best wear occasions.",\n'
-        '  "styling_notes": ["2 short, concrete outfit/fit tips specific to this silhouette/fabric (max 20 words each)"],\n'
-        '  "faqs": [{"q": "1 specific fit/fabric/care question a buyer asks about this exact item", "a": "1-2 sentence factual answer grounded in the specs"}]\n'
-        "}\n\n"
+        "Reply using ONLY these exact section markers (no markdown code fences):\n"
+        "[INTRO]\n"
+        "Write 2 concise sentences (40-70 words total) describing THIS specific item's cut, fabric/wash, and best wear occasions.\n\n"
+        "[STYLING]\n"
+        "- Fit or outfit pairing tip 1 specific to this silhouette/fabric (max 20 words)\n"
+        "- Fit or outfit pairing tip 2 specific to this silhouette/fabric (max 20 words)\n\n"
+        "[FAQ]\n"
+        "Q: 1 specific fit, fabric, or care question a buyer asks about this exact item\n"
+        "A: 1-2 sentence factual answer grounded in the product specs\n\n"
         "STRICT RULES:\n"
         "- BANNED phrases: 'Discover the', 'Why Choose', 'elevate your wardrobe', 'combines quality with style', 'effortless charm', 'must-have staple', 'free shipping', 'return policy', '7-day'.\n"
-        "- Keep faqs to 1-2 items max, and NEVER ask about shipping or returns."
+        "- NEVER ask about shipping or returns in [FAQ]."
     )
 
-    raw = ai_generate(prompt, max_tokens=500, temperature=0.6, category="seo")
+    raw = ai_generate(prompt, max_tokens=1200, temperature=0.6, category="seo")
     if not raw:
         return None
 
-    # Extract JSON object cleanly
-    match = re.search(r'\{[\s\S]*\}', raw)
-    if not match:
-        return None
-    try:
-        data = json.loads(match.group(0))
-    except Exception:
-        return None
+    def _extract_section(text: str, tag: str) -> str:
+        m = re.search(rf'\[{tag}\]([\s\S]*?)(?=\n\[(?:INTRO|STYLING|FAQ)\]|\Z)', text, re.IGNORECASE)
+        return m.group(1).strip() if m else ""
 
-    intro = _sanitize_ai_text(data.get("intro", ""), title)
+    intro_raw = _extract_section(raw, "INTRO")
+    intro = _sanitize_ai_text(intro_raw, title)
     if len(intro) < 40:
         return None
 
     notes = []
-    for n in (data.get("styling_notes") or [])[:3]:
-        nc = _sanitize_ai_text(str(n), title)
+    styling_raw = _extract_section(raw, "STYLING")
+    for line in styling_raw.splitlines():
+        line_clean = re.sub(r'^[\-\*\•\d\.\)\s]+', '', line).strip()
+        nc = _sanitize_ai_text(line_clean, title)
         if nc and len(nc) > 12:
             notes.append(nc)
+    notes = notes[:3]
 
     faqs = []
-    for item in (data.get("faqs") or [])[:2]:
-        if isinstance(item, dict):
-            q = _sanitize_ai_text(item.get("q", ""), title)
-            a = _sanitize_ai_text(item.get("a", ""), title)
-            if q and a and "return" not in q.lower() and "shipping" not in q.lower():
-                faqs.append((q, a))
+    faq_raw = _extract_section(raw, "FAQ")
+    q_cur = None
+    for line in faq_raw.splitlines():
+        ls = line.strip()
+        if re.match(r'^Q\s*[:\-]', ls, re.IGNORECASE):
+            q_cur = _sanitize_ai_text(re.sub(r'^Q\s*[:\-]\s*', '', ls, flags=re.IGNORECASE), title)
+        elif re.match(r'^A\s*[:\-]', ls, re.IGNORECASE) and q_cur:
+            a_cur = _sanitize_ai_text(re.sub(r'^A\s*[:\-]\s*', '', ls, flags=re.IGNORECASE), title)
+            if a_cur and "return" not in q_cur.lower() and "shipping" not in q_cur.lower():
+                faqs.append((q_cur, a_cur))
+            q_cur = None
+    faqs = faqs[:2]
 
     return {"intro": intro, "styling_notes": notes, "faqs": faqs}
 
