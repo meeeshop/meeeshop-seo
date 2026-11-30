@@ -2905,8 +2905,10 @@ def main():
         else:
             total_fetched = len(products)
             if args.limit and args.limit > 0:
-                products = products[:args.limit]
-                print(f"  Fetched {total_fetched} products total; capped to --limit {args.limit} ({len(products)} products)")
+                start = args.batch_index * args.limit
+                end   = start + args.limit
+                products = products[start:end]
+                print(f"  Fetched {total_fetched} products total; processing batch {args.batch_index} [{start}:{end}] (--limit {args.limit}) = {len(products)} products")
             elif mode == 'force' and args.batch_size > 0:
                 start = args.batch_index * args.batch_size
                 end   = start + args.batch_size
