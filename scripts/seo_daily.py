@@ -1558,15 +1558,14 @@ def build_description(product, force=False, gsc_keywords=None):
         product, cat, word, existing_bullets, existing_custom_para, vetted_keywords
     )
 
-    body_parts = []
-    if ai_intro:
-        body_parts.append(f"<p>{ai_intro}</p>")
-    elif existing_custom_para:
-        body_parts.append(existing_custom_para)
-    elif not existing_bullets:
-        vctx = _extract_variant_context(product)
-        color_note = f" Available in {', '.join(vctx['colors'][:4])}." if vctx['colors'] else ""
-        body_parts.append(f"<p><strong>{title}</strong>{color_note}</p>")
+    if not ai_intro:
+        # AI unavailable: preserve 100% of vendor-provided copy & specs (never overwrite with bare title)
+        preserved = clean_return_policy(cleaned_source)
+        if cat in APPAREL_CATEGORIES and not has_size_table(preserved):
+            preserved = (preserved.strip() + "\n\n" + build_size_chart(word)).strip()
+        return clean_legacy_query_injections(preserved)
+
+    body_parts = [f"<p>{ai_intro}</p>"]
 
     if existing_bullets:
         bullet_items = "\n".join(f"  <li>{b}</li>" for b in existing_bullets)
