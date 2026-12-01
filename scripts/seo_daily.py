@@ -663,15 +663,15 @@ def truncate(text, n):
 APPAREL_CATEGORIES = {'Dresses', 'Tops', 'Bottoms', 'Outerwear', 'Skirts', 'One-Pieces'}
 
 CATEGORIES = {
+    ('handbag','tote','crossbody','satchel','clutch','purse','wallet','wristlet','hobo','backpack','weekender','duffel','fanny','sling bag','bag'): ('Bags', 'bag'),
+    ('shoe','boot','heel','sandal','sneaker','flat','mule','slide','footwear','clog'): ('Shoes', 'shoe'),
+    ('hat','cap','beanie','jewelry','necklace','earring','bracelet','ring','belt','sunglasses','scarf','accessory','accessories','headband','hair'): ('Accessories', 'accessory'),
     ('dress','gown','midi','maxi','sundress','shift'):   ('Dresses',   'dress'),
     ('top','blouse','shirt','tee','tank','cami','tunic','sweater','cardigan','pullover','hoodie'):('Tops',      'top'),
     ('jean','pant','short','shorties','legging','jogger','trouser','bottom','denim'):('Bottoms',   'bottom'),
     ('jacket','coat','blazer','outerwear','vest','trench'): ('Outerwear', 'layer'),
     ('skirt',):                                         ('Skirts',    'skirt'),
     ('romper','jumpsuit','bodysuit','playsuit','set','onesie'): ('One-Pieces','one-piece'),
-    ('bag','purse','handbag','tote','crossbody','sling','backpack','clutch','satchel','wallet','fanny','duffel'):('Bags', 'bag'),
-    ('shoe','boot','heel','sandal','sneaker','flat','mule','slide','footwear','clog'): ('Shoes', 'shoe'),
-    ('hat','cap','beanie','jewelry','necklace','earring','bracelet','ring','belt','sunglasses','scarf','accessory','accessories','headband','hair'): ('Accessories', 'accessory')
 }
 
 def detect_cat(title, product_type='', tags=''):
