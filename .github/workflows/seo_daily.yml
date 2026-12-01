@@ -49,6 +49,16 @@ on:
         required: false
         default: ''
         type: string
+      limit:
+        description: 'Max products per batch (e.g. 150 to run in daily batches; leave blank for all)'
+        required: false
+        default: ''
+        type: string
+      batch_index:
+        description: '0-based batch index when using limit (0=1st batch, 1=2nd batch, etc.)'
+        required: false
+        default: '0'
+        type: string
 
 env:
   PYTHONUTF8: "1"
@@ -105,9 +115,12 @@ jobs:
           MODE="${{ steps.detect.outputs.mode }}"
           RESOURCE="${{ github.event.inputs.resource || 'all' }}"
           HANDLE="${{ github.event.inputs.handle }}"
+          LIMIT="${{ github.event.inputs.limit }}"
+          BATCH_IDX="${{ github.event.inputs.batch_index || '0' }}"
+          if [ -z "$BATCH_IDX" ]; then BATCH_IDX="0"; fi
           
-          if [ -n "$HANDLE" ]; then
-            echo "batches_json=[{\"resource\":\"$RESOURCE\",\"batch_index\":0}]" >> "$GITHUB_OUTPUT"
+          if [ -n "$HANDLE" ] || [ -n "$LIMIT" ]; then
+            echo "batches_json=[{\"resource\":\"$RESOURCE\",\"batch_index\":$BATCH_IDX}]" >> "$GITHUB_OUTPUT"
           elif [ "$MODE" = "force" ]; then
             JSON="["
             FIRST=true
@@ -233,6 +246,7 @@ jobs:
           ENCRYPTION_KEY_FALLBACK: ${{ secrets.ENCRYPTION_KEY_FALLBACK }}
           ONLY_IMAGES: ${{ github.event.inputs.only_images }}
           HANDLE: ${{ github.event.inputs.handle }}
+          LIMIT: ${{ github.event.inputs.limit }}
         run: |
           MODE="${{ needs.setup.outputs.mode }}"
           echo "Running SEO automation in $MODE mode for ${{ matrix.resource }} (batch index ${{ matrix.batch_index }})..."
@@ -243,6 +257,9 @@ jobs:
           fi
           if [ -n "$HANDLE" ]; then
             CMD="$CMD --handle \"$HANDLE\""
+          fi
+          if [ -n "$LIMIT" ]; then
+            CMD="$CMD --limit $LIMIT"
           fi
           
           eval $CMD

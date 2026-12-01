@@ -80,10 +80,26 @@ API_VER = "2024-10"
 SHOP_BASE = f"https://{SHOP}/admin/api/{API_VER}"
 SHOP_HEADERS = {"X-Shopify-Access-Token": SHOP_TOKEN, "Content-Type": "application/json"}
 
+# ── Dynamic Seasonal Guidance for US Women Shoppers ────────────────────────────
+def get_seasonal_info():
+    """Return seasonal topic slug and curated trending hashtags for US fashion."""
+    month = datetime.now().month
+    if month in [9, 10, 11]:
+        return "fall-fashion", ["#FallFashion", "#AutumnStyle", "#LayeringVibes", "#CozyChic"]
+    elif month in [12, 1, 2]:
+        return "winter-fashion", ["#WinterStyle", "#CozyStyle", "#HolidayOutfits", "#WinterFashion"]
+    elif month in [3, 4, 5]:
+        return "spring-fashion", ["#SpringTrends", "#SpringStyle", "#FreshLooks", "#CasualChic"]
+    else:
+        return "summer-fashion", ["#SummerOutfits", "#SunnyStyle", "#SummerVibes", "#WarmWeather"]
+
+SEASONAL_TOPIC, SEASONAL_TAGS = get_seasonal_info()
+PRIMARY_SEASON_TAG = SEASONAL_TAGS[0]
+
 # ── Category to Flipboard Magazine Routing ─────────────────────────────────────
 MAGAZINE_ROUTING = {
     "dress": "Women's Dresses",
-    "skirt": "Women's Dresses",
+    "skirt": "Women's Jeans & Bottoms",
     "jean": "Women's Jeans & Bottoms",
     "denim": "Women's Jeans & Bottoms",
     "pant": "Women's Jeans & Bottoms",
@@ -119,29 +135,29 @@ MAGAZINE_ROUTING = {
 # ── Curated Trending Topic Feeds Matching Women's Fashion & Product Lines ──────
 TRENDING_TOPIC_CONFIGS = [
     {
-        "topics": ["streetstyle", "fashion-trends", "capsule-wardrobe", "fall-fashion", "summer-fashion"],
+        "topics": ["streetstyle", "fashion-trends", "capsule-wardrobe", SEASONAL_TOPIC],
         "target_mag": "Trending Clothing Tips & Styles For Women",
-        "hashtags": "#WomensFashion #StreetStyle #OutfitInspo #FashionTrends #Style"
+        "hashtags": f"#WomensFashion #StreetStyle #OutfitInspo #FashionTrends {PRIMARY_SEASON_TAG}"
     },
     {
         "topics": ["denim", "jeans"],
         "target_mag": "Women's Jeans & Bottoms",
-        "hashtags": "#DenimOutfits #Jeans #CasualChic #OutfitIdeas #Style"
+        "hashtags": f"#DenimOutfits #Jeans #CasualChic #OutfitIdeas {PRIMARY_SEASON_TAG}"
     },
     {
         "topics": ["plus-size", "plussize"],
         "target_mag": "Curvy | Plus Size Styles & Tips",
-        "hashtags": "#PlusSizeFashion #CurvyStyle #BodyPositive #StyleInspo"
+        "hashtags": f"#PlusSizeFashion #CurvyStyle #BodyPositive #StyleInspo {PRIMARY_SEASON_TAG}"
     },
     {
         "topics": ["sustainable-fashion", "sustainablefashion"],
         "target_mag": "Veganism | Eco-Friendly & Sustainable",
-        "hashtags": "#SustainableFashion #EcoFriendly #ConsciousStyle #SlowFashion"
+        "hashtags": f"#SustainableFashion #EcoFriendly #ConsciousStyle #SlowFashion {PRIMARY_SEASON_TAG}"
     },
     {
-        "topics": ["capsule-wardrobe", "fashion-trends", "fall-fashion"],
+        "topics": ["capsule-wardrobe", "fashion-trends", SEASONAL_TOPIC],
         "target_mag": "Women's Dresses",
-        "hashtags": "#Dresses #DressStyle #OOTD #SummerOutfits #Style"
+        "hashtags": f"#Dresses #DressStyle #OOTD #Style {PRIMARY_SEASON_TAG}"
     }
 ]
 
@@ -161,10 +177,8 @@ if not all([SHOP_TOKEN, FLIPBOARD_EMAIL, FLIPBOARD_PASSWORD, SHOP]):
     logging.error("Missing required secrets: SHOPIFY_STORE, SHOPIFY_ACCESS_TOKEN, FLIPBOARD_EMAIL, FLIPBOARD_PASSWORD")
     sys.exit(1)
 
-# Flipboard scraper often fails to fetch OpenGraph images if URLs have complex query params.
-# We remove UTM tracking so Flipboard uses the clean canonical URL and generates a rich preview card.
-# (Rich cards are critical; text-only cards get 0 clicks).
-UTM_TRACKING = ""
+# Clean, scraper-safe UTM tracking parameters for Shopify & GA4 attribution
+UTM_TRACKING = "utm_source=flipboard&utm_medium=social&utm_campaign=flipboard_daily"
 
 # ── Shopify & Caption Helpers ──────────────────────────────────────────────────
 import re

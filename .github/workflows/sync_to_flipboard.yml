@@ -59,8 +59,8 @@ jobs:
           fi
           
           DAYS="${{ github.event.inputs.days || '14' }}"
-          LIMIT="${{ github.event.inputs.limit || '5' }}"
-          REFLIP_LIMIT="${{ github.event.inputs.reflip_limit || '3' }}"
+          LIMIT="${{ github.event.inputs.limit || '2' }}"
+          REFLIP_LIMIT="${{ github.event.inputs.reflip_limit || '2' }}"
           
           python scripts/sync_to_flipboard.py --days $DAYS --limit $LIMIT --reflip-limit $REFLIP_LIMIT $DRY_RUN_FLAG
 
