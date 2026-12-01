@@ -663,15 +663,15 @@ def truncate(text, n):
 APPAREL_CATEGORIES = {'Dresses', 'Tops', 'Bottoms', 'Outerwear', 'Skirts', 'One-Pieces'}
 
 CATEGORIES = {
+    ('handbag','tote','crossbody','satchel','clutch','purse','wallet','wristlet','hobo','backpack','weekender','duffel','fanny','sling bag','bag'): ('Bags', 'bag'),
+    ('shoe','boot','heel','sandal','sneaker','flat','mule','slide','footwear','clog'): ('Shoes', 'shoe'),
+    ('hat','cap','beanie','jewelry','necklace','earring','bracelet','ring','belt','sunglasses','scarf','accessory','accessories','headband','hair'): ('Accessories', 'accessory'),
     ('dress','gown','midi','maxi','sundress','shift'):   ('Dresses',   'dress'),
     ('top','blouse','shirt','tee','tank','cami','tunic','sweater','cardigan','pullover','hoodie'):('Tops',      'top'),
     ('jean','pant','short','shorties','legging','jogger','trouser','bottom','denim'):('Bottoms',   'bottom'),
     ('jacket','coat','blazer','outerwear','vest','trench'): ('Outerwear', 'layer'),
     ('skirt',):                                         ('Skirts',    'skirt'),
     ('romper','jumpsuit','bodysuit','playsuit','set','onesie'): ('One-Pieces','one-piece'),
-    ('bag','purse','handbag','tote','crossbody','sling','backpack','clutch','satchel','wallet','fanny','duffel'):('Bags', 'bag'),
-    ('shoe','boot','heel','sandal','sneaker','flat','mule','slide','footwear','clog'): ('Shoes', 'shoe'),
-    ('hat','cap','beanie','jewelry','necklace','earring','bracelet','ring','belt','sunglasses','scarf','accessory','accessories','headband','hair'): ('Accessories', 'accessory')
 }
 
 def detect_cat(title, product_type='', tags=''):
@@ -1050,39 +1050,67 @@ def extract_custom_paragraphs(html: str) -> str:
 
 
 # ── Build size chart based on product type ────────────────────────────────────
-def build_size_chart(word):
-    """Create appropriate size chart based on product category."""
-    # Standard women's clothing measurements (S/M/L)
-    size_chart = (
-        f"<h3>Size Chart</h3>"
-        f"<table style='border-collapse: collapse; width: 100%;'>"
-        f"<tr style='border: 1px solid #ddd;'>"
-        f"<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Size</th>"
-        f"<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Bust</th>"
-        f"<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Waist</th>"
-        f"<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Hip</th>"
-        f"</tr>"
-        f"<tr style='border: 1px solid #ddd;'>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>S</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>35-36</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>27-28</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>35-37</td>"
-        f"</tr>"
-        f"<tr style='border: 1px solid #ddd;'>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>M</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>37-38</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>29-30</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>38-39</td>"
-        f"</tr>"
-        f"<tr style='border: 1px solid #ddd;'>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>L</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>39-40</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>31-32</td>"
-        f"<td style='border: 1px solid #ddd; padding: 8px;'>40-41</td>"
-        f"</tr>"
-        f"</table>"
+def build_size_chart(word, cat=''):
+    """Create category-appropriate size chart (Waist/Hip for bottoms & skirts; Bust/Waist/Hip for tops/dresses)."""
+    is_lower_only = (
+        cat in ('Bottoms', 'Skirts')
+        or (word or '').lower() in ('bottom', 'skirt', 'jean', 'pant', 'short', 'legging', 'jogger', 'trouser')
     )
-    return size_chart
+    if is_lower_only:
+        return (
+            "<h3>Size Chart</h3>"
+            "<table style='border-collapse: collapse; width: 100%;'>"
+            "<tr style='border: 1px solid #ddd;'>"
+            "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Size</th>"
+            "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Waist</th>"
+            "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Hip</th>"
+            "</tr>"
+            "<tr style='border: 1px solid #ddd;'>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>S</td>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>27-28</td>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>35-37</td>"
+            "</tr>"
+            "<tr style='border: 1px solid #ddd;'>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>M</td>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>29-30</td>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>38-39</td>"
+            "</tr>"
+            "<tr style='border: 1px solid #ddd;'>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>L</td>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>31-32</td>"
+            "<td style='border: 1px solid #ddd; padding: 8px;'>40-41</td>"
+            "</tr>"
+            "</table>"
+        )
+    return (
+        "<h3>Size Chart</h3>"
+        "<table style='border-collapse: collapse; width: 100%;'>"
+        "<tr style='border: 1px solid #ddd;'>"
+        "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Size</th>"
+        "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Bust</th>"
+        "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Waist</th>"
+        "<th style='border: 1px solid #ddd; padding: 8px; text-align: left;'>Hip</th>"
+        "</tr>"
+        "<tr style='border: 1px solid #ddd;'>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>S</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>35-36</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>27-28</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>35-37</td>"
+        "</tr>"
+        "<tr style='border: 1px solid #ddd;'>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>M</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>37-38</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>29-30</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>38-39</td>"
+        "</tr>"
+        "<tr style='border: 1px solid #ddd;'>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>L</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>39-40</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>31-32</td>"
+        "<td style='border: 1px solid #ddd; padding: 8px;'>40-41</td>"
+        "</tr>"
+        "</table>"
+    )
 
 
 
@@ -1322,14 +1350,39 @@ _BOILERPLATE_MARKERS = (
     "Looking for quality women's fashion and accessories?",
     "combines exceptional quality with style.",
     "designed for comfortable everyday wear.",
+    "Deconstruct the Product",
+    "40-70 words",
+    "max 20 words",
+    "Banned Phrases:",
+    "Let's count",
+    "Word count?",
+    "Sentence 1:",
+    "Exact markers?",
+    "Draft - Section",
 )
 
 
+def _looks_like_reasoning_leak(text: str) -> bool:
+    """Reject AI outputs that contain chain-of-thought, word-counting, or prompt echoes."""
+    if not text:
+        return True
+    low = text.lower()
+    leak_markers = (
+        "deconstruct", "let's count", "word count", "sentence 1:", "sentence 2:",
+        "40-70 words", "max 20 words", "banned phrases", "exact markers",
+        "draft -", "[intro]", "[styling]", "[faq]", "need 40-70",
+        "strict rules", "count:",
+    )
+    return any(m in low for m in leak_markers)
+
+
 def _has_legacy_boilerplate(html: str) -> bool:
-    """Detect whether body_html contains old repetitive SEO template boilerplate."""
+    """Detect whether body_html contains old repetitive SEO template boilerplate or leaked AI reasoning."""
     if not html:
         return False
     if any(marker in html for marker in _BOILERPLATE_MARKERS):
+        return True
+    if _looks_like_reasoning_leak(html):
         return True
     if "Discover the " in html and "meeeshop-qa-section" in html:
         return True
@@ -1369,15 +1422,22 @@ def _strip_templated_boilerplate(html: str) -> str:
         cleaned,
         flags=re.IGNORECASE,
     )
-    # Old templated Styling Tips & FAQ blocks
+    # Old templated Styling Tips, Fit & Styling Notes, & FAQ blocks
     cleaned = re.sub(
-        r'<h3\b[^>]*>\s*(?:Styling Tips|Outfit Ideas)[^<]*</h3>\s*<ul\b[^>]*>[\s\S]*?</ul>\s*',
+        r'<h3\b[^>]*>\s*(?:Styling Tips|Fit\s*(?:&amp;|&)\s*Styling Notes|Outfit Ideas)[^<]*</h3>\s*<ul\b[^>]*>[\s\S]*?</ul>\s*',
         '',
         cleaned,
         flags=re.IGNORECASE,
     )
     cleaned = re.sub(
         r'<h3\b[^>]*>\s*Frequently Asked Questions\s*</h3>\s*<div\b[^>]*class=[\'"]meeeshop-qa-section[\'"][^>]*>[\s\S]*?</div>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Strip any leaked AI reasoning paragraphs
+    cleaned = re.sub(
+        r'<p\b[^>]*>(?:(?!</p>)[\s\S])*?(?:Deconstruct the Product|40-70 words|max 20 words|Banned Phrases|Let\'s count|Word count\?|Sentence 1:|Exact markers\?|Draft - Section|\[INTRO\]|\[STYLING\]|\[FAQ\])(?:(?!</p>)[\s\S])*?</p>\s*',
         '',
         cleaned,
         flags=re.IGNORECASE,
@@ -1437,156 +1497,131 @@ def _body_needs_upgrade(body_html: str, is_apparel: bool) -> bool:
     return False
 
 
-def _sanitize_ai_text(text: str, title: str) -> str:
-    """Clean AI output whitespace without stripping English prepositions."""
-    return re.sub(r'\s+', ' ', (text or '')).strip()
+_BLOCKED_DESC_VENDORS = {
+    'CCWHOLESALECLOTHING', 'CC WHOLESALE CLOTHING', 'CC WHOLESALE', 'WHOLESALE',
+    'ATHINA RETAIL', 'ATHINA', 'BOHO CLOTHING AND ACCESSORIES', 'BOHO CLOTHING',
+    "AILI'S CORNER", 'AILIS CORNER', 'SUPREME FASHION', 'COTTONWAYS',
+    'SHOPBASICBAE', 'BASIC BAE', 'HELLODAY.US', 'HELLO DAY', 'ELLISONYOUNG.COM', 'ELLISONYOUNG',
+    'LUCKY FEET SHOES', 'SPUN BAMBOO', 'TRENDSI', 'D&J', 'UNKNOWN', 'OTHER', 'DEFAULT', '',
+    'MKF DROPSHIP', 'GLEE + CO', 'GLEE AND CO', 'ORANGE FARM CLOTHING', 'ORANGE FARM',
+    'GRACE+EMMA', 'GRACE AND EMMA', 'GRACE & EMMA', 'ARTEMIS VINTAGE', 'ARTEMIS',
+    'INDIE & CO.', 'INDIE AND CO.', 'INDIE & CO', 'INDIE AND CO', 'HEY JOANIE',
+    'PRETTY SIMPLE', 'MADELINE LOVE', 'MISSFINCHNYC', 'MISS FINCH NYC', 'SNOSKINS',
+    'ALYTH ACTIVE', 'DIZZY-LIZZIE', 'DIZZY LIZZIE', 'TROPHY YOGA', 'VAILA SHOES', 'VAILA',
+    'BOTORI EQUESTRIAN', 'BOTORI', 'VALENTINE', 'TYCHE', 'DIOSA', 'CEFIAN', 'SOVELLA',
+}
 
 
-def _generate_ai_product_copy(product: dict, cat: str, word: str,
-                              existing_bullets: list[str], custom_prose: str,
-                              vetted_keywords: list[str]) -> dict | None:
-    """Generate concise, grounded, product-specific intro, styling notes, and 1-2 real FAQs."""
-    if not ai_generate:
-        return None
+def _clean_brand_for_copy(vendor: str, title: str) -> str:
+    """Return consumer-facing brand name if not a blocked wholesale supplier and not already in title."""
+    v = (vendor or '').strip()
+    if not v or v.upper() in _BLOCKED_DESC_VENDORS:
+        return ''
+    if v.upper() == 'YMI JEANS':
+        v = 'YMI'
+    if v.lower() in title.lower():
+        return ''
+    return v
 
-    title = product.get('title', '').strip()
-    vendor = (product.get('vendor') or '').strip()
-    ptype = (product.get('product_type') or '').strip()
-    tags = (product.get('tags') or '').strip()
+
+def _build_spec_driven_intro(product: dict, cat: str, word: str, existing_bullets: list[str]) -> str:
+    """Build a concise, deterministic 2-sentence product intro from verified specs and variants."""
+    title = (product.get('title') or '').strip()
+    brand = _clean_brand_for_copy(product.get('vendor', ''), title)
     vctx = _extract_variant_context(product)
 
-    specs_text = "\n".join(f"- {b}" for b in existing_bullets[:10]) if existing_bullets else "None provided"
-    prose_text = strip_html(custom_prose)[:400] if custom_prose else "None"
-
-    prompt = (
-        "You are an ecommerce copywriter for a US women's boutique (us.meeeshop.com).\n"
-        "Write concise, grounded, product-specific copy ONLY from the facts below. Do NOT invent measurements or fabrics.\n\n"
-        f"Product Title: {title}\n"
-        f"Brand/Vendor: {vendor or 'Boutique'}\n"
-        f"Category: {cat} ({ptype or word})\n"
-        f"Available Colors: {', '.join(vctx['colors']) or 'As shown'}\n"
-        f"Available Sizes: {', '.join(vctx['sizes']) or 'Standard'}\n"
-        f"Tags: {tags[:200]}\n"
-        f"Search Keywords: {', '.join(vetted_keywords[:3]) or 'None'}\n"
-        f"Existing Specs:\n{specs_text}\n"
-        f"Vendor Notes: {prose_text}\n\n"
-        "Reply using ONLY these exact section markers (no markdown code fences):\n"
-        "[INTRO]\n"
-        "Write 2 concise sentences (40-70 words total) describing THIS specific item's cut, fabric/wash, and best wear occasions.\n\n"
-        "[STYLING]\n"
-        "- Fit or outfit pairing tip 1 specific to this silhouette/fabric (max 20 words)\n"
-        "- Fit or outfit pairing tip 2 specific to this silhouette/fabric (max 20 words)\n\n"
-        "[FAQ]\n"
-        "Q: 1 specific fit, fabric, or care question a buyer asks about this exact item\n"
-        "A: 1-2 sentence factual answer grounded in the product specs\n\n"
-        "STRICT RULES:\n"
-        "- BANNED phrases: 'Discover the', 'Why Choose', 'elevate your wardrobe', 'combines quality with style', 'effortless charm', 'must-have staple', 'free shipping', 'return policy', '7-day'.\n"
-        "- NEVER ask about shipping or returns in [FAQ]."
+    # Pick up to 2 meaningful spec highlights (skip disclaimers/model-height/care-only/color-list bullets)
+    skip_spec_re = re.compile(
+        r'(affiliated|endorsed|model is|hand wash|machine wash|tumble dry|air dry|lay flat|dry clean|imported|colors?:)',
+        re.IGNORECASE
     )
+    highlights = []
+    for b in existing_bullets:
+        b_clean = re.sub(r'\s+', ' ', strip_html(b)).strip().rstrip('.')
+        if not b_clean or len(b_clean) < 6 or len(b_clean) > 75:
+            continue
+        if skip_spec_re.search(b_clean):
+            continue
+        highlights.append(b_clean)
+        if len(highlights) >= 2:
+            break
 
-    raw = ai_generate(prompt, max_tokens=1200, temperature=0.6, category="seo")
-    if not raw:
-        return None
+    brand_phrase = f" by {brand}" if brand else ""
+    if len(highlights) == 2:
+        s1 = f"The {title}{brand_phrase} features {highlights[0].lower()} and {highlights[1].lower()}."
+    elif len(highlights) == 1:
+        s1 = f"The {title}{brand_phrase} is crafted with {highlights[0].lower()} for an easy, wearable fit."
+    else:
+        cat_desc = {
+            'Dresses': 'a flattering dress silhouette suited for daytime outings and special occasions',
+            'Tops': 'a versatile boutique top silhouette made for effortless everyday layering',
+            'Bottoms': 'a comfortable, flattering cut designed for daily wear',
+            'Skirts': 'a flattering skirt silhouette that transitions smoothly from day to evening',
+            'Outerwear': 'an easy-to-layer outerwear silhouette built for transitional weather',
+            'One-Pieces': 'a streamlined one-piece silhouette for effortless styling',
+            'Bags': 'a practical, structured carry silhouette sized for daily essentials',
+            'Shoes': 'a comfortable footwear silhouette suited for all-day wear',
+        }.get(cat, f"a versatile {word} silhouette designed for comfortable everyday wear")
+        s1 = f"The {title}{brand_phrase} offers {cat_desc}."
 
-    def _extract_section(text: str, tag: str) -> str:
-        m = re.search(rf'\[{tag}\]([\s\S]*?)(?=\n\[(?:INTRO|STYLING|FAQ)\]|\Z)', text, re.IGNORECASE)
-        return m.group(1).strip() if m else ""
+    detail_bits = []
+    if vctx['colors']:
+        detail_bits.append(f"in {', '.join(vctx['colors'][:4])}")
+    if vctx['size_label'] and cat in APPAREL_CATEGORIES:
+        detail_bits.append(f"({vctx['size_label']})")
 
-    intro_raw = _extract_section(raw, "INTRO")
-    intro = _sanitize_ai_text(intro_raw, title)
-    if len(intro) < 40:
-        return None
+    occ_by_cat = {
+        'Bags': "it is ideal for errands, commuting, and weekend travel.",
+        'Shoes': "it pairs effortlessly with casual denim, dresses, and everyday outfits.",
+        'Bottoms': "it is easy to dress up with blouses or keep casual with fitted tees and sneakers.",
+        'Skirts': "it styles cleanly with tucked-in tops, knits, or blouses for a balanced look.",
+        'Dresses': "it pairs effortlessly with sandals, heels, or a light jacket depending on the occasion.",
+        'Outerwear': "it layers smoothly over tees, knits, or dresses for a polished finish.",
+    }
+    occ = occ_by_cat.get(cat, "it pairs easily with high-rise denim, skirts, or tailored bottoms.")
 
-    notes = []
-    styling_raw = _extract_section(raw, "STYLING")
-    for line in styling_raw.splitlines():
-        line_clean = re.sub(r'^[\-\*\•\d\.\)\s]+', '', line).strip()
-        nc = _sanitize_ai_text(line_clean, title)
-        if nc and len(nc) > 12:
-            notes.append(nc)
-    notes = notes[:3]
+    if detail_bits:
+        s2 = f"Available {' '.join(detail_bits)}, {occ}"
+    else:
+        s2 = occ[0].upper() + occ[1:]
 
-    faqs = []
-    faq_raw = _extract_section(raw, "FAQ")
-    q_cur = None
-    for line in faq_raw.splitlines():
-        ls = line.strip()
-        if re.match(r'^Q\s*[:\-]', ls, re.IGNORECASE):
-            q_cur = _sanitize_ai_text(re.sub(r'^Q\s*[:\-]\s*', '', ls, flags=re.IGNORECASE), title)
-        elif re.match(r'^A\s*[:\-]', ls, re.IGNORECASE) and q_cur:
-            a_cur = _sanitize_ai_text(re.sub(r'^A\s*[:\-]\s*', '', ls, flags=re.IGNORECASE), title)
-            if a_cur and "return" not in q_cur.lower() and "shipping" not in q_cur.lower():
-                faqs.append((q_cur, a_cur))
-            q_cur = None
-    faqs = faqs[:2]
-
-    return {"intro": intro, "styling_notes": notes, "faqs": faqs}
+    return f"{s1} {s2}".strip()
 
 
 def build_description(product, force=False, gsc_keywords=None):
-    """Build a concise, product-specific description preserving real vendor specs and size tables."""
+    """Build a concise, deterministic, spec-driven product description (Option 2: zero AI dependency)."""
     title = product['title']
     raw_html = product.get('body_html', '') or ''
     cat, word = detect_cat(title, product.get('product_type', ''), product.get('tags', ''))
 
-    # Strip old repetitive boilerplate before inspecting genuine custom prose / specs
+    # Strip old repetitive boilerplate and any leaked reasoning before inspecting genuine specs
     cleaned_source = _strip_templated_boilerplate(raw_html)
     if cat not in APPAREL_CATEGORIES:
         cleaned_source = remove_clothing_size_table(cleaned_source)
 
-    # Filter and vet GSC/Google suggestions to only fashion-relevant terms
-    vetted_keywords = []
-    if gsc_keywords:
-        for kw in gsc_keywords:
-            kw_str = str(kw).strip()
-            if not kw_str:
-                continue
-            if GoogleQuestionFetcher and hasattr(GoogleQuestionFetcher, 'is_fashion_relevant'):
-                if GoogleQuestionFetcher.is_fashion_relevant(kw_str, allowed_brand=title):
-                    vetted_keywords.append(kw_str)
-            elif not GoogleQuestionFetcher or not GoogleQuestionFetcher.has_non_us_location(kw_str):
-                vetted_keywords.append(kw_str)
-
     existing_custom_para = extract_custom_paragraphs(cleaned_source)
-    has_custom_prose = len(strip_html(existing_custom_para)) >= 150
+    if _looks_like_reasoning_leak(existing_custom_para):
+        existing_custom_para = ''
+    has_custom_prose = len(strip_html(existing_custom_para)) >= 120
     existing_bullets = extract_existing_bullets(cleaned_source)
     existing_table = extract_size_table(cleaned_source) if cat in APPAREL_CATEGORIES else ''
 
-    # Preserve genuine human-written copy when not forcing a full rewrite
+    # Preserve genuine unique/AI/human-written copy when not forcing a full rewrite
     if has_custom_prose and not force:
         preserved = clean_return_policy(cleaned_source)
         if cat in APPAREL_CATEGORIES and not has_size_table(preserved):
-            preserved = preserved.strip() + "\n\n" + build_size_chart(word)
+            preserved = preserved.strip() + "\n\n" + build_size_chart(word, cat)
         return clean_legacy_query_injections(preserved)
 
-    ai_copy = _generate_ai_product_copy(
-        product, cat, word, existing_bullets, existing_custom_para, vetted_keywords
-    )
-
-    body_parts = []
-    if ai_copy:
-        body_parts.append(f"<p>{ai_copy['intro']}</p>")
-    elif existing_custom_para:
-        body_parts.append(existing_custom_para)
-    else:
-        # Clean, single-sentence factual fallback (no multi-paragraph boilerplate)
-        vctx = _extract_variant_context(product)
-        color_note = f" Available in {', '.join(vctx['colors'][:4])}." if vctx['colors'] else ""
-        body_parts.append(f"<p><strong>{title}</strong> — designed for comfortable everyday wear.{color_note}</p>")
+    intro = _build_spec_driven_intro(product, cat, word, existing_bullets)
+    body_parts = [f"<p>{intro}</p>"]
 
     if existing_bullets:
         bullet_items = "\n".join(f"  <li>{b}</li>" for b in existing_bullets)
         body_parts.append(f"<h3>Product Details &amp; Specs</h3>\n<ul>\n{bullet_items}\n</ul>")
 
-    if ai_copy and ai_copy["styling_notes"]:
-        note_items = "\n".join(f"  <li>{n}</li>" for n in ai_copy["styling_notes"])
-        body_parts.append(f"<h3>Fit &amp; Styling Notes</h3>\n<ul>\n{note_items}\n</ul>")
-
     if cat in APPAREL_CATEGORIES:
-        body_parts.append(existing_table if existing_table else build_size_chart(word))
-
-    if ai_copy and ai_copy["faqs"]:
-        body_parts.append(build_qa_html(ai_copy["faqs"]))
+        body_parts.append(existing_table if existing_table else build_size_chart(word, cat))
 
     final_body = "\n\n".join(part for part in body_parts if part and part.strip())
     return clean_legacy_query_injections(clean_return_policy(final_body))
