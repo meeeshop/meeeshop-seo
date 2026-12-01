@@ -1322,14 +1322,39 @@ _BOILERPLATE_MARKERS = (
     "Looking for quality women's fashion and accessories?",
     "combines exceptional quality with style.",
     "designed for comfortable everyday wear.",
+    "Deconstruct the Product",
+    "40-70 words",
+    "max 20 words",
+    "Banned Phrases:",
+    "Let's count",
+    "Word count?",
+    "Sentence 1:",
+    "Exact markers?",
+    "Draft - Section",
 )
 
 
+def _looks_like_reasoning_leak(text: str) -> bool:
+    """Reject AI outputs that contain chain-of-thought, word-counting, or prompt echoes."""
+    if not text:
+        return True
+    low = text.lower()
+    leak_markers = (
+        "deconstruct", "let's count", "word count", "sentence 1:", "sentence 2:",
+        "40-70 words", "max 20 words", "banned phrases", "exact markers",
+        "draft -", "[intro]", "[styling]", "[faq]", "need 40-70",
+        "strict rules", "count:", "product details &",
+    )
+    return any(m in low for m in leak_markers)
+
+
 def _has_legacy_boilerplate(html: str) -> bool:
-    """Detect whether body_html contains old repetitive SEO template boilerplate."""
+    """Detect whether body_html contains old repetitive SEO template boilerplate or leaked AI reasoning."""
     if not html:
         return False
     if any(marker in html for marker in _BOILERPLATE_MARKERS):
+        return True
+    if _looks_like_reasoning_leak(html):
         return True
     if "Discover the " in html and "meeeshop-qa-section" in html:
         return True
@@ -1369,15 +1394,22 @@ def _strip_templated_boilerplate(html: str) -> str:
         cleaned,
         flags=re.IGNORECASE,
     )
-    # Old templated Styling Tips & FAQ blocks
+    # Old templated Styling Tips, Fit & Styling Notes, & FAQ blocks
     cleaned = re.sub(
-        r'<h3\b[^>]*>\s*(?:Styling Tips|Outfit Ideas)[^<]*</h3>\s*<ul\b[^>]*>[\s\S]*?</ul>\s*',
+        r'<h3\b[^>]*>\s*(?:Styling Tips|Fit\s*(?:&amp;|&)\s*Styling Notes|Outfit Ideas)[^<]*</h3>\s*<ul\b[^>]*>[\s\S]*?</ul>\s*',
         '',
         cleaned,
         flags=re.IGNORECASE,
     )
     cleaned = re.sub(
         r'<h3\b[^>]*>\s*Frequently Asked Questions\s*</h3>\s*<div\b[^>]*class=[\'"]meeeshop-qa-section[\'"][^>]*>[\s\S]*?</div>\s*',
+        '',
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    # Strip any leaked AI reasoning paragraphs
+    cleaned = re.sub(
+        r'<p\b[^>]*>(?:(?!</p>)[\s\S])*?(?:Deconstruct the Product|40-70 words|max 20 words|Banned Phrases|Let\'s count|Word count\?|Sentence 1:|Exact markers\?|Draft - Section|\[INTRO\]|\[STYLING\]|\[FAQ\])(?:(?!</p>)[\s\S])*?</p>\s*',
         '',
         cleaned,
         flags=re.IGNORECASE,
@@ -1444,8 +1476,8 @@ def _sanitize_ai_text(text: str, title: str) -> str:
 
 def _generate_ai_product_copy(product: dict, cat: str, word: str,
                               existing_bullets: list[str], custom_prose: str,
-                              vetted_keywords: list[str]) -> dict | None:
-    """Generate concise, grounded, product-specific intro, styling notes, and 1-2 real FAQs."""
+                              vetted_keywords: list[str]) -> str | None:
+    """Generate a concise 2-sentence product-specific intro grounded in real product specs."""
     if not ai_generate:
         return None
 
@@ -1459,77 +1491,38 @@ def _generate_ai_product_copy(product: dict, cat: str, word: str,
     prose_text = strip_html(custom_prose)[:400] if custom_prose else "None"
 
     prompt = (
-        "You are an ecommerce copywriter for a US women's boutique (us.meeeshop.com).\n"
-        "Write concise, grounded, product-specific copy ONLY from the facts below. Do NOT invent measurements or fabrics.\n\n"
+        "Write ONLY a concise 2-sentence product description (35-65 words) for this US women's boutique product.\n"
+        "Use ONLY the facts provided below. Output plain prose only — NO headings, NO bullet points, NO labels, NO quotes around the whole text.\n\n"
         f"Product Title: {title}\n"
         f"Brand/Vendor: {vendor or 'Boutique'}\n"
         f"Category: {cat} ({ptype or word})\n"
-        f"Available Colors: {', '.join(vctx['colors']) or 'As shown'}\n"
-        f"Available Sizes: {', '.join(vctx['sizes']) or 'Standard'}\n"
-        f"Tags: {tags[:200]}\n"
-        f"Search Keywords: {', '.join(vetted_keywords[:3]) or 'None'}\n"
-        f"Existing Specs:\n{specs_text}\n"
-        f"Vendor Notes: {prose_text}\n\n"
-        "Reply using ONLY these exact section markers (no markdown code fences):\n"
-        "[INTRO]\n"
-        "Write 2 concise sentences (40-70 words total) describing THIS specific item's cut, fabric/wash, and best wear occasions.\n\n"
-        "[STYLING]\n"
-        "- Fit or outfit pairing tip 1 specific to this silhouette/fabric (max 20 words)\n"
-        "- Fit or outfit pairing tip 2 specific to this silhouette/fabric (max 20 words)\n\n"
-        "[FAQ]\n"
-        "Q: 1 specific fit, fabric, or care question a buyer asks about this exact item\n"
-        "A: 1-2 sentence factual answer grounded in the product specs\n\n"
-        "STRICT RULES:\n"
-        "- BANNED phrases: 'Discover the', 'Why Choose', 'elevate your wardrobe', 'combines quality with style', 'effortless charm', 'must-have staple', 'free shipping', 'return policy', '7-day'.\n"
-        "- NEVER ask about shipping or returns in [FAQ]."
+        f"Colors: {', '.join(vctx['colors']) or 'As shown'}\n"
+        f"Tags: {tags[:160]}\n"
+        f"Keywords: {', '.join(vetted_keywords[:3]) or 'None'}\n"
+        f"Specs:\n{specs_text}\n"
+        f"Notes: {prose_text}\n\n"
+        "Avoid clichés like 'Discover the', 'Why Choose', 'elevate your wardrobe', 'effortless charm', or shipping/return mentions."
     )
 
-    raw = ai_generate(prompt, max_tokens=1200, temperature=0.6, category="seo")
+    raw = ai_generate(prompt, max_tokens=450, temperature=0.55, category="seo")
     if not raw:
         return None
 
-    def _extract_section(text: str, tag: str) -> str:
-        m = re.search(rf'\[{tag}\]([\s\S]*?)(?=\n\[(?:INTRO|STYLING|FAQ)\]|\Z)', text, re.IGNORECASE)
-        return m.group(1).strip() if m else ""
-
-    intro_raw = _extract_section(raw, "INTRO")
-    intro = _sanitize_ai_text(intro_raw, title)
-    if len(intro) < 40:
+    intro = _sanitize_ai_text(raw, title).strip('"\' ')
+    if len(intro) < 40 or _looks_like_reasoning_leak(intro):
         return None
-
-    notes = []
-    styling_raw = _extract_section(raw, "STYLING")
-    for line in styling_raw.splitlines():
-        line_clean = re.sub(r'^[\-\*\•\d\.\)\s]+', '', line).strip()
-        nc = _sanitize_ai_text(line_clean, title)
-        if nc and len(nc) > 12:
-            notes.append(nc)
-    notes = notes[:3]
-
-    faqs = []
-    faq_raw = _extract_section(raw, "FAQ")
-    q_cur = None
-    for line in faq_raw.splitlines():
-        ls = line.strip()
-        if re.match(r'^Q\s*[:\-]', ls, re.IGNORECASE):
-            q_cur = _sanitize_ai_text(re.sub(r'^Q\s*[:\-]\s*', '', ls, flags=re.IGNORECASE), title)
-        elif re.match(r'^A\s*[:\-]', ls, re.IGNORECASE) and q_cur:
-            a_cur = _sanitize_ai_text(re.sub(r'^A\s*[:\-]\s*', '', ls, flags=re.IGNORECASE), title)
-            if a_cur and "return" not in q_cur.lower() and "shipping" not in q_cur.lower():
-                faqs.append((q_cur, a_cur))
-            q_cur = None
-    faqs = faqs[:2]
-
-    return {"intro": intro, "styling_notes": notes, "faqs": faqs}
+    if any(b in intro.lower() for b in ("discover the ", "why choose", "free shipping", "return policy", "7-day")):
+        return None
+    return intro
 
 
 def build_description(product, force=False, gsc_keywords=None):
-    """Build a concise, product-specific description preserving real vendor specs and size tables."""
+    """Build a concise, necessary-only product description preserving real vendor specs and size tables."""
     title = product['title']
     raw_html = product.get('body_html', '') or ''
     cat, word = detect_cat(title, product.get('product_type', ''), product.get('tags', ''))
 
-    # Strip old repetitive boilerplate before inspecting genuine custom prose / specs
+    # Strip old repetitive boilerplate and any leaked reasoning before inspecting genuine specs
     cleaned_source = _strip_templated_boilerplate(raw_html)
     if cat not in APPAREL_CATEGORIES:
         cleaned_source = remove_clothing_size_table(cleaned_source)
@@ -1548,6 +1541,8 @@ def build_description(product, force=False, gsc_keywords=None):
                 vetted_keywords.append(kw_str)
 
     existing_custom_para = extract_custom_paragraphs(cleaned_source)
+    if _looks_like_reasoning_leak(existing_custom_para):
+        existing_custom_para = ''
     has_custom_prose = len(strip_html(existing_custom_para)) >= 150
     existing_bullets = extract_existing_bullets(cleaned_source)
     existing_table = extract_size_table(cleaned_source) if cat in APPAREL_CATEGORIES else ''
@@ -1559,34 +1554,26 @@ def build_description(product, force=False, gsc_keywords=None):
             preserved = preserved.strip() + "\n\n" + build_size_chart(word)
         return clean_legacy_query_injections(preserved)
 
-    ai_copy = _generate_ai_product_copy(
+    ai_intro = _generate_ai_product_copy(
         product, cat, word, existing_bullets, existing_custom_para, vetted_keywords
     )
 
     body_parts = []
-    if ai_copy:
-        body_parts.append(f"<p>{ai_copy['intro']}</p>")
+    if ai_intro:
+        body_parts.append(f"<p>{ai_intro}</p>")
     elif existing_custom_para:
         body_parts.append(existing_custom_para)
-    else:
-        # Clean, single-sentence factual fallback (no multi-paragraph boilerplate)
+    elif not existing_bullets:
         vctx = _extract_variant_context(product)
         color_note = f" Available in {', '.join(vctx['colors'][:4])}." if vctx['colors'] else ""
-        body_parts.append(f"<p><strong>{title}</strong> — designed for comfortable everyday wear.{color_note}</p>")
+        body_parts.append(f"<p><strong>{title}</strong>{color_note}</p>")
 
     if existing_bullets:
         bullet_items = "\n".join(f"  <li>{b}</li>" for b in existing_bullets)
         body_parts.append(f"<h3>Product Details &amp; Specs</h3>\n<ul>\n{bullet_items}\n</ul>")
 
-    if ai_copy and ai_copy["styling_notes"]:
-        note_items = "\n".join(f"  <li>{n}</li>" for n in ai_copy["styling_notes"])
-        body_parts.append(f"<h3>Fit &amp; Styling Notes</h3>\n<ul>\n{note_items}\n</ul>")
-
     if cat in APPAREL_CATEGORIES:
         body_parts.append(existing_table if existing_table else build_size_chart(word))
-
-    if ai_copy and ai_copy["faqs"]:
-        body_parts.append(build_qa_html(ai_copy["faqs"]))
 
     final_body = "\n\n".join(part for part in body_parts if part and part.strip())
     return clean_legacy_query_injections(clean_return_policy(final_body))

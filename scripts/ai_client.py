@@ -146,7 +146,7 @@ def _call_groq(prompt: str, max_tokens: int = 400, temperature: float = 0.7) -> 
                 if r.status_code == 200:
                     data = r.json()
                     msg = data.get("choices", [{}])[0].get("message", {})
-                    content = _clean_response_text(msg.get("content") or msg.get("reasoning"))
+                    content = _clean_response_text(msg.get("content"))
                     if content:
                         return content
 
@@ -199,7 +199,7 @@ def _call_openrouter(prompt: str, max_tokens: int = 400, temperature: float = 0.
                     choices = data.get("choices", [])
                     if choices:
                         msg = choices[0].get("message", {})
-                        content = _clean_response_text(msg.get("content") or msg.get("reasoning"))
+                        content = _clean_response_text(msg.get("content"))
                         if content:
                             return content
 
