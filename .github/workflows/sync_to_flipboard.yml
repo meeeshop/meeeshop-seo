@@ -1,11 +1,9 @@
 name: Flipboard Syndication Automation
 
 on:
-  # [DISABLED: Low-ROI syndication disabled]
-  # schedule:
-    # Run daily at 17:00 UTC (1:00 PM EDT / 10:00 AM PDT - peak US lunchtime shopping window)
-    # Staggers MeeeShop store content and curated trending fashion for maximum reach
-    # - cron: '0 17 * * *'
+  schedule:
+    # Run on Monday, Wednesday, Friday at 13:00 UTC (9:00 AM EST / peak US morning window)
+    - cron: '0 13 * * 1,3,5'
   
   workflow_dispatch:
     inputs:
