@@ -1343,7 +1343,7 @@ def _looks_like_reasoning_leak(text: str) -> bool:
         "deconstruct", "let's count", "word count", "sentence 1:", "sentence 2:",
         "40-70 words", "max 20 words", "banned phrases", "exact markers",
         "draft -", "[intro]", "[styling]", "[faq]", "need 40-70",
-        "strict rules", "count:", "product details &",
+        "strict rules", "count:",
     )
     return any(m in low for m in leak_markers)
 
