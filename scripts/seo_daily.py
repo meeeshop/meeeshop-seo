@@ -2605,6 +2605,22 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
 # CORE PRODUCT PROCESSOR
 # ══════════════════════════════════════════════════════════════════════════════
 
+def _smart_collection_tags_for_product(title: str, ptype: str, tags_str: str) -> list[str]:
+    """Return smart collection routing tags for new products while excluding mismatched categories."""
+    tl = (title or '').lower()
+    pt = (ptype or '').lower()
+    out = []
+    if any(k in tl for k in ('wide leg', 'wide-leg', 'palazzo')) and 'jumpsuit' not in tl and 'jumpsuit' not in pt and 'romper' not in tl:
+        out.append('col-wide-leg-pants')
+    if ('skirt' in tl or 'skort' in tl or pt in ('skirts', 'skirt')) and not any(k in tl for k in ('dress', 'romper', 'jumpsuit')) and pt not in ('dresses', 'romper', 'rompers', 'jumpsuits'):
+        out.append('col-womens-skirts')
+    if any(k in tl for k in ('shorts', 'bermuda', 'jort')) and not any(k in tl for k in ('skirt', 'dress', 'romper', 'jumpsuit')):
+        out.append('col-womens-shorts')
+    if any(k in tl for k in ('sleeveless top', 'sleeveless shirt', 'tank top', 'ribbed tank', 'racer back tank', 'camisole', 'tank')) and not any(k in tl for k in ('romper', 'jumpsuit', 'dress', 'pants set')) and pt not in ('jumpsuits & rompers', 'sets', 'dresses'):
+        out.append('col-sleeveless-tops')
+    return out
+
+
 def process(product, stats, log, existing_mfs=None, force=False, only_images=False, dry_run=False):
     pid        = product['id']
     old_title  = product['title']
@@ -2619,14 +2635,17 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
         print(f"  [GSC] No queries found for handle '{old_handle}' in position 8-20 with CTR < 5%")
 
     prod_updates = {}
-    if gsc_kw and not only_images:
+    if not only_images:
         existing_tags = [t.strip() for t in product.get('tags', '').split(',') if t.strip()]
-        new_tags = list(dict.fromkeys(existing_tags + [kw.title() for kw in gsc_kw]))
-        new_tags_str = ', '.join(new_tags)
-        if new_tags_str != product.get('tags', ''):
-            prod_updates['tags'] = new_tags_str
-            changes.append({"field": "tags", "before": product.get('tags', ''), "after": new_tags_str})
-            print(f"  + Added keywords to product tags: {gsc_kw}")
+        smart_tags = _smart_collection_tags_for_product(old_title, product.get('product_type', ''), product.get('tags', ''))
+        extra_tags = ([kw.title() for kw in gsc_kw] if gsc_kw else []) + smart_tags
+        if extra_tags:
+            new_tags = list(dict.fromkeys(existing_tags + extra_tags))
+            new_tags_str = ', '.join(new_tags)
+            if new_tags_str != product.get('tags', ''):
+                prod_updates['tags'] = new_tags_str
+                changes.append({"field": "tags", "before": product.get('tags', ''), "after": new_tags_str})
+                print(f"  + Added tags: {extra_tags}")
     if not only_images:
         # ── 1. Title Standardization & SEO Formula ──────────────────────────────
         new_title = standardize_product_title(old_title, product.get('vendor', ''), product.get('product_type', ''))
