@@ -738,25 +738,57 @@ def extract_keywords(text):
     words = re.findall(r'\b[a-z]+\b', text.lower())
     return [w for w in words if w not in stopwords and len(w) > 2][:3]
 
-# ── Meta description (Google standard: 155 chars) ──────────────────────────────
-META_DESC_TEMPLATES = [
-    "Shop {keywords_str} {word} at MeeeShop. Quality women's fashion with free US shipping $75+ & 7-day returns. Stylish, fast US delivery.",
-    "Discover {keywords_str} {word} at MeeeShop — women's boutique fashion for comfort & style. Free US shipping $75+. Easy 7-day returns.",
-    "Get {keywords_str} women's {word} from MeeeShop. Trendy, flattering styles for US women. Free shipping $75+, 7-day returns. Shop today!",
-    "Shop {keywords_str} {word} from MeeeShop: boutique women's fashion with free US shipping over $75 & 7-day returns. Shop now!",
-]
+def _extract_meta_spec_snippet(body_html: str) -> str:
+    """Extract 1-2 short factual specs (fabric, cut, dimensions) for a unique meta description."""
+    if not body_html:
+        return ''
+    skip_re = re.compile(
+        r'(affiliated|endorsed|model is|model wears|hand wash|machine wash|tumble dry|style\s*#|size\s*&\s*fit|size chart)',
+        re.IGNORECASE
+    )
+    snippets = []
+    # Check bullets first, then short <p> lines
+    candidates = extract_existing_bullets(body_html)
+    if not candidates:
+        candidates = re.findall(r'<p\b[^>]*>([\s\S]*?)</p>', body_html, re.IGNORECASE)
+    for raw in candidates:
+        txt = re.sub(r'\s+', ' ', strip_html(raw)).strip().rstrip('.,;:')
+        if not txt or len(txt) < 6 or len(txt) > 55:
+            continue
+        if skip_re.search(txt):
+            continue
+        if "designed for" in txt.lower() or "offers a " in txt.lower() or "features a " in txt.lower():
+            continue
+        snippets.append(txt)
+        if len(snippets) >= 2:
+            break
+    return ', '.join(snippets)
 
-def build_meta_desc(title, product_type='', tags='', gsc_keywords=None):
-    """Deterministic meta description: same title always produces same output (so validation can use exact match)."""
-    _, word = detect_cat(title, product_type, tags)
-    keywords = extract_keywords(title)
-    keywords_str = ' '.join(keywords) if keywords else (title.split()[0] if title.split() else "women's")
-    # Deterministic template selection: pick by hash of title (no randomness)
-    idx  = sum(ord(c) for c in title) % len(META_DESC_TEMPLATES)
-    tpl  = META_DESC_TEMPLATES[idx]
-    desc = tpl.format(title=title, brand=BRAND, word=word, keywords_str=keywords_str)
-    # Note: raw gsc_keywords/PAA strings are intentionally NOT appended to meta descriptions to avoid off-topic snippets.
-    return GoogleQuestionFetcher.remove_disallowed_terms(truncate(desc, 155), allowed_brand=title)[:155]
+
+def build_meta_desc(title, product_type='', tags='', gsc_keywords=None, body_html=''):
+    """Build a grammatical, product-specific <=155-char meta description with real specs when available."""
+    clean_title = (title or '').strip()
+    spec_snippet = _extract_meta_spec_snippet(body_html)
+    idx = sum(ord(c) for c in clean_title) % 3
+
+    if spec_snippet:
+        templates = [
+            f"Shop {clean_title} at MeeeShop — {spec_snippet}. Free US shipping $75+ & 7-day returns.",
+            f"Discover {clean_title} at MeeeShop featuring {spec_snippet}. Free US shipping $75+ & easy 7-day returns.",
+            f"Buy {clean_title} at MeeeShop: {spec_snippet}. Free US shipping over $75 & 7-day returns.",
+        ]
+    else:
+        templates = [
+            f"Shop {clean_title} at MeeeShop — women's boutique fashion with free US shipping $75+ & easy 7-day returns.",
+            f"Discover {clean_title} at MeeeShop. Trendy US women's boutique style with free shipping $75+ & 7-day returns.",
+            f"Get {clean_title} from MeeeShop — flattering women's boutique style with free US shipping $75+ & 7-day returns.",
+        ]
+
+    desc = templates[idx]
+    if len(desc) > 155 and spec_snippet:
+        # Retry without spec_snippet if combined string exceeds 155 chars
+        desc = f"Shop {clean_title} at MeeeShop — women's boutique style with free US shipping $75+ & 7-day returns."
+    return truncate(desc, 155)[:155]
 
 
 # ── Image alt text (Google standard: descriptive, ≤125 chars) ─────────────────
@@ -2504,6 +2536,8 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
     desc_ok = (
         "7-day return" in cur_meta_desc
         and "$75" in cur_meta_desc
+        and ("at MeeeShop" in cur_meta_desc or "from MeeeShop" in cur_meta_desc)
+        and "women's bottom" not in cur_meta_desc.lower()
         and "Perfect for " not in cur_meta_desc
         and 0 < len(cur_meta_desc) <= 155
         and not has_stale_return_policy(cur_meta_desc)
@@ -2511,7 +2545,8 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
         and not GoogleQuestionFetcher.has_competitor_retailer(cur_meta_desc, allowed_brand=title)
     )
     if not desc_ok:
-        new_meta_desc = build_meta_desc(title, ptype, tags, gsc_keywords=gsc_keywords)
+        body_for_meta = item.get('body_html', '') if item_type == "product" else ''
+        new_meta_desc = build_meta_desc(title, ptype, tags, gsc_keywords=gsc_keywords, body_html=body_for_meta)
         mismatches.append({"field": "meta_desc", "before": cur_meta_desc, "after": new_meta_desc})
 
     # ── Product-only: body_html + image ALTs ──────────────────────────────────
@@ -2666,7 +2701,10 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
     meta_fix_needed = False
     size_label = _extract_variant_context(product_updated)['size_label']
     new_meta_title = build_meta_title(display_title, product.get('product_type', ''), product.get('tags', ''), price=_get_item_price(product_updated), size_label=size_label)
-    new_meta_desc = build_meta_desc(display_title, product.get('product_type', ''), product.get('tags', ''), gsc_keywords=gsc_kw)
+    new_meta_desc = build_meta_desc(
+        display_title, product.get('product_type', ''), product.get('tags', ''),
+        gsc_keywords=gsc_kw, body_html=product_updated.get('body_html', '')
+    )
 
     for m in mismatches:
         if m['field'] == 'meta_title':
