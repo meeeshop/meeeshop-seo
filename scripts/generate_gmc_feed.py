@@ -434,6 +434,65 @@ def fetch_all_active_products():
     print(f"Total products fetched: {len(products)}", flush=True)
     return products
 
+
+def fetch_product_video_map():
+    """Fetch READY Shopify MP4 video URLs per legacy product ID via GraphQL."""
+    graphql_url = f"https://{STORE_DOMAIN}/admin/api/{API_VER}/graphql.json"
+    query = """
+    query($after: String) {
+      products(first: 250, after: $after, query: "status:active") {
+        pageInfo { hasNextPage endCursor }
+        edges {
+          node {
+            legacyResourceId
+            media(first: 20) {
+              edges {
+                node {
+                  mediaContentType
+                  ... on Video {
+                    status
+                    sources { url format height }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+    video_map = {}
+    cursor = None
+    try:
+        while True:
+            resp = requests.post(graphql_url, headers=HEADERS, json={"query": query, "variables": {"after": cursor}}, timeout=30)
+            resp.raise_for_status()
+            conn = resp.json().get("data", {}).get("products", {})
+            for edge in conn.get("edges", []):
+                node = edge["node"]
+                pid = str(node.get("legacyResourceId") or "")
+                if not pid:
+                    continue
+                for m in node.get("media", {}).get("edges", []):
+                    mn = m["node"]
+                    if mn.get("mediaContentType") == "VIDEO" and mn.get("status") == "READY":
+                        mp4s = sorted(
+                            [s for s in (mn.get("sources") or []) if s.get("format") == "mp4" and s.get("url")],
+                            key=lambda s: int(s.get("height") or 0),
+                            reverse=True,
+                        )
+                        if mp4s:
+                            video_map[pid] = mp4s[0]["url"]
+                            break
+            if conn.get("pageInfo", {}).get("hasNextPage"):
+                cursor = conn["pageInfo"]["endCursor"]
+            else:
+                break
+        print(f"Matched {len(video_map)} product(s) with READY Shopify MP4 videos.", flush=True)
+    except Exception as exc:
+        print(f"[WARN] Could not fetch product video map via GraphQL ({exc}); proceeding without video_link.", flush=True)
+    return video_map
+
 def upload_to_shopify_files(filepath):
     """Uploads the generated CSV directly to Shopify Files (CDN)."""
     print("\nUploading feed to Shopify CDN...", flush=True)
@@ -603,10 +662,11 @@ def create_or_update_redirect(target_url):
 
 def generate_feed():
     products = fetch_all_active_products()
+    video_map = fetch_product_video_map()
     
     feed_headers = [
         "id", "title", "description", "link", "image_link", "additional_image_link",
-        "availability", "price", "condition", "brand", "gtin", "mpn",
+        "video_link", "availability", "price", "condition", "brand", "gtin", "mpn",
         "identifier_exists", "google_product_category", "item_group_id", "gender", "age_group",
         "color", "size", "custom_label_0", "custom_label_1", "included_destination",
         "shipping"
@@ -635,6 +695,7 @@ def generate_feed():
             prod_desc = prod_desc[:1497] + "..."
         brand = resolve_feed_brand(product)
         item_group_id = str(product.get("id"))
+        video_link = video_map.get(item_group_id, "")
         product_type = product.get("product_type", "")
         tags = product.get("tags", "")
         google_cat = get_google_product_category(product)
@@ -685,6 +746,7 @@ def generate_feed():
                 "link": link,
                 "image_link": main_image,
                 "additional_image_link": additional_images,
+                "video_link": video_link,
                 "availability": availability,
                 "price": price,
                 "condition": DEFAULT_CONDITION,

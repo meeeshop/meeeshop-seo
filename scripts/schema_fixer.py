@@ -211,7 +211,7 @@ def _product_schema(p: Dict) -> Dict:
         
         offers_list.append(offer)
 
-    return {
+    schema = {
         "@context": "https://schema.org/",
         "@type": "Product",
         "name": p.get("title", ""),
@@ -222,6 +222,24 @@ def _product_schema(p: Dict) -> Dict:
         "sku": str(p.get("id", "")),
         "offers": offers_list
     }
+    videos = [v for v in (p.get("videos") or []) if v.get("content_url")]
+    if videos:
+        video_objects = []
+        for v in videos:
+            dur_s = max(1, round((v.get("duration") or 0) / 1000)) if v.get("duration") else 0
+            vo = {
+                "@type": "VideoObject",
+                "name": v.get("alt") or p.get("title", ""),
+                "description": desc or p.get("title", ""),
+                "thumbnailUrl": v.get("thumbnail_url") or ([img["src"] for img in (p.get("images") or []) if img.get("src")] or [""])[0],
+                "contentUrl": v["content_url"],
+                "uploadDate": v.get("created_at") or p.get("created_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            if dur_s:
+                vo["duration"] = f"PT{dur_s}S"
+            video_objects.append(vo)
+        schema["subjectOf"] = video_objects[0] if len(video_objects) == 1 else video_objects
+    return schema
 
 
 
