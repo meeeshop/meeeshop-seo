@@ -2083,6 +2083,29 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
         {%- endfor -%}
       ]
     }
+    {%- assign product_videos = product.media | where: 'media_type', 'video' -%}
+    {%- for vid in product_videos -%}
+    {%- assign mp4_sources = vid.sources | where: 'format', 'mp4' -%}
+    {%- assign best_mp4 = mp4_sources | last -%}
+    {%- if best_mp4 == blank -%}{%- assign best_mp4 = vid.sources | first -%}{%- endif -%}
+    {%- if best_mp4 != blank -%}
+    {%- assign v_content_url = best_mp4.url -%}
+    {%- unless v_content_url contains 'http' -%}{%- assign v_content_url = v_content_url | prepend: 'https:' -%}{%- endunless -%}
+    {%- assign v_thumb_url = vid.preview_image | image_url: width: 1200 -%}
+    {%- unless v_thumb_url contains 'http' -%}{%- assign v_thumb_url = v_thumb_url | prepend: 'https:' -%}{%- endunless -%}
+    ,{
+      "@type": "VideoObject",
+      "@id": "{{ shop.url }}/products/{{ product.handle }}#video-{{ forloop.index }}",
+      "name": {{ vid.alt | default: product.title | json }},
+      "description": {{ product.description | strip_html | truncate: 500 | default: product.title | json }},
+      "thumbnailUrl": {{ v_thumb_url | json }},
+      "contentUrl": {{ v_content_url | json }},
+      "embedUrl": "{{ shop.url }}/products/{{ product.handle }}",
+      "uploadDate": "{{ product.published_at | default: product.created_at | date: '%Y-%m-%dT%H:%M:%SZ' }}"
+      {%- if vid.duration != blank -%}{%- assign dur_s = vid.duration | divided_by: 1000 | round -%}{%- if dur_s < 1 -%}{%- assign dur_s = 1 -%}{%- endif -%},"duration": "PT{{ dur_s }}S"{%- endif -%}
+    }
+    {%- endif -%}
+    {%- endfor -%}
     {%- if product.description contains 'Frequently Asked Questions' -%}
     ,{
       "@type": "FAQPage",

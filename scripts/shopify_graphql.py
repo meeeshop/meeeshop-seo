@@ -74,6 +74,23 @@ def fetch_products_graphql(hours: int = 0, query_by_updated: bool = True, handle
                       url
                     }
                   }
+                  ... on Video {
+                    alt
+                    status
+                    duration
+                    createdAt
+                    sources {
+                      url
+                      format
+                      height
+                      width
+                    }
+                    preview {
+                      image {
+                        url
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -185,6 +202,28 @@ def fetch_products_graphql(hours: int = 0, query_by_updated: bool = True, handle
                      for img in node["media"]["edges"]
                      if img["node"].get("mediaContentType") == "IMAGE"
                  ],
+                "videos": [
+                    {
+                        "id": parse_gid(vid["node"]["id"]),
+                        "alt": vid["node"].get("alt") or "",
+                        "duration": vid["node"].get("duration") or 0,
+                        "created_at": vid["node"].get("createdAt") or "",
+                        "thumbnail_url": ((vid["node"].get("preview") or {}).get("image") or {}).get("url") or "",
+                        "content_url": (
+                            sorted(
+                                [s for s in (vid["node"].get("sources") or []) if s.get("format") == "mp4" and s.get("url")],
+                                key=lambda s: int(s.get("height") or 0),
+                                reverse=True,
+                            )
+                            or [s for s in (vid["node"].get("sources") or []) if s.get("url")]
+                            or [{}]
+                        )[0].get("url") or "",
+                    }
+                    for vid in node["media"]["edges"]
+                    if vid["node"].get("mediaContentType") == "VIDEO"
+                    and vid["node"].get("status") == "READY"
+                    and (vid["node"].get("sources") or [])
+                ],
                 "variants": [
                     {
                         "id": parse_gid(v["node"]["id"]),
