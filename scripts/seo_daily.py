@@ -2100,7 +2100,6 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
       "description": {{ product.description | strip_html | truncate: 500 | default: product.title | json }},
       "thumbnailUrl": {{ v_thumb_url | json }},
       "contentUrl": {{ v_content_url | json }},
-      "embedUrl": "{{ shop.url }}/products/{{ product.handle }}",
       "uploadDate": "{{ product.published_at | default: product.created_at | date: '%Y-%m-%dT%H:%M:%SZ' }}"
       {%- if vid.duration != blank -%}{%- assign dur_s = vid.duration | divided_by: 1000 | round -%}{%- if dur_s < 1 -%}{%- assign dur_s = 1 -%}{%- endif -%},"duration": "PT{{ dur_s }}S"{%- endif -%}
     }
