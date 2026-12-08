@@ -38,6 +38,14 @@ on:
         options:
           - 'true'
           - 'false'
+      submit_indexing:
+        description: 'Submit uploaded product URLs to Bing (IndexNow/Webmaster) and Google (Indexing API/GSC Sitemap)'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
 
 env:
   PYTHONUTF8: "1"
@@ -125,10 +133,11 @@ jobs:
           pip install playwright
           python -m playwright install --with-deps chromium
 
-      - name: Animate 3s clips and upload to Shopify product media
+      - name: Animate 3s clips, upload to Shopify, and submit to Bing & Google indexing
         env:
           ENCRYPTION_KEY_PRIMARY: ${{ secrets.ENCRYPTION_KEY_PRIMARY }}
           ENCRYPTION_KEY_FALLBACK: ${{ secrets.ENCRYPTION_KEY_FALLBACK }}
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
         run: |
           SLOTS="${{ needs.check_capacity.outputs.available_slots }}"
           HANDLES="${{ github.event.inputs.handles }}"
@@ -140,6 +149,10 @@ jobs:
           if [ "${{ github.event.inputs.recycle_oos }}" = "false" ]; then
             NO_RECYCLE_FLAG="--no-recycle"
           fi
+          SKIP_INDEXING_FLAG=""
+          if [ "${{ github.event.inputs.submit_indexing }}" = "false" ]; then
+            SKIP_INDEXING_FLAG="--skip-indexing"
+          fi
           HANDLES_ARGS=()
           if [ -n "$HANDLES" ]; then
             HANDLES_ARGS=(--handles "$HANDLES")
@@ -148,5 +161,7 @@ jobs:
             --count "$SLOTS" \
             $MODE_FLAG \
             $NO_RECYCLE_FLAG \
-            "${HANDLES_ARGS[@]}"
+            $SKIP_INDEXING_FLAG \
+            "${HANDLES_ARGS[@]}" \
+            --github-output "$GITHUB_OUTPUT"
 

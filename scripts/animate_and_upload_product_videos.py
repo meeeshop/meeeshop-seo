@@ -342,6 +342,260 @@ def delete_shopify_files(file_ids: List[str]) -> int:
     return deleted
 
 
+def sync_shop_video_metafield(limit: int = 64) -> int:
+    """
+    Refresh `shop.metafields.custom.video_products` (`list.product_reference`)
+    with active in-stock products that have at least one VIDEO media item.
+    Used by Liquid `meee-video-showcase` on homepage & size-chart pages without
+    creating thin collections or public product tags.
+    """
+    products = fetch_all_products()
+    live_vids = [
+        p for p in products
+        if p["status"] == "ACTIVE" and p["total_inventory"] > 0 and p["video_ids"]
+    ]
+    # Keep newest/deepest-stock video products first within Shopify's reference list limit
+    live_vids.sort(key=lambda p: (p.get("created_at", ""), p.get("total_inventory", 0)), reverse=True)
+    pids = [p["id"] for p in live_vids[:limit]]
+
+    shop_res = run_graphql("{ shop { id } }")
+    shop_id = (shop_res.get("data", {}).get("shop") or {}).get("id")
+    if not shop_id:
+        logger.warning("Could not resolve Shop GID for video_products metafield sync.")
+        return 0
+
+    mut = """
+    mutation metafieldsSet($metafields: [MetafieldsSetInput!]!) {
+      metafieldsSet(metafields: $metafields) {
+        metafields { id }
+        userErrors { field message code }
+      }
+    }
+    """
+    res = run_graphql(
+        mut,
+        {
+            "metafields": [
+                {
+                    "ownerId": shop_id,
+                    "namespace": "custom",
+                    "key": "video_products",
+                    "type": "list.product_reference",
+                    "value": json.dumps(pids),
+                }
+            ]
+        },
+    )
+    errs = (res.get("data", {}).get("metafieldsSet") or {}).get("userErrors") or []
+    if errs:
+        logger.warning(f"Failed syncing shop video_products metafield: {errs}")
+        return 0
+    logger.info(f"Synced shop.metafields.custom.video_products with {len(pids)} product(s).")
+    return len(pids)
+
+
+# ── Search Engine Indexing Submission (Bing & Google) ─────────────────────────
+
+def _load_google_sa_key() -> Optional[Dict[str, Any]]:
+    try:
+        raw = get_secret("GOOGLE_SA_KEY_JSON")
+        if raw:
+            return json.loads(raw)
+    except Exception:
+        pass
+    local = REPO_ROOT / "google_sa_key.json"
+    if local.exists():
+        try:
+            return json.loads(local.read_text(encoding="utf-8"))
+        except Exception:
+            pass
+    return None
+
+
+def _get_google_oauth_token(sa_key: Dict[str, Any], scope: str) -> str:
+    from cryptography.hazmat.backends import default_backend
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+
+    oauth_endpoint = "https://oauth2.googleapis.com/token"
+    now = int(time.time())
+    header = {"alg": "RS256", "typ": "JWT"}
+    payload = {
+        "iss": sa_key["client_email"],
+        "scope": scope,
+        "aud": oauth_endpoint,
+        "exp": now + 3600,
+        "iat": now,
+    }
+
+    def _b64url(data: Dict[str, Any]) -> str:
+        raw_bytes = json.dumps(data, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw_bytes).rstrip(b"=").decode("utf-8")
+
+    signing_input = f"{_b64url(header)}.{_b64url(payload)}".encode("utf-8")
+    private_key = serialization.load_pem_private_key(
+        sa_key["private_key"].encode("utf-8"),
+        password=None,
+        backend=default_backend(),
+    )
+    sig = private_key.sign(signing_input, padding.PKCS1v15(), hashes.SHA256())
+    jwt = f"{signing_input.decode('utf-8')}.{base64.urlsafe_b64encode(sig).rstrip(b'=').decode('utf-8')}"
+
+    resp = requests.post(
+        oauth_endpoint,
+        data={"grant_type": "urn:ietf:params:oauth:grant-type:jwt-bearer", "assertion": jwt},
+        timeout=15,
+    )
+    resp.raise_for_status()
+    return resp.json()["access_token"]
+
+
+def _get_store_base_url() -> str:
+    base = (get_secret("STORE_BASE_URL") or "").strip().rstrip("/")
+    if not base:
+        store = (get_secret("SHOPIFY_STORE") or "").replace("https://", "").replace("http://", "").strip("/")
+        base = f"https://{store}" if store else "https://us.meeeshop.com"
+    return base
+
+
+def submit_urls_to_bing_and_google(urls: List[str], dry_run: bool = False) -> Dict[str, Any]:
+    """
+    Notify Bing (IndexNow + Bing Webmaster SubmitUrlbatch) and Google
+    (Web Search Indexing API + Search Console Sitemap ping) about newly
+    video-enriched product URLs. Non-fatal if any channel rejects or lacks quota.
+    """
+    unique_urls = list(dict.fromkeys([u.strip() for u in urls if u and u.strip()]))
+    results: Dict[str, Any] = {
+        "urls": unique_urls,
+        "indexnow_ok": False,
+        "bing_webmaster_ok": False,
+        "google_indexing_ok": 0,
+        "google_sitemap_ok": False,
+    }
+    if not unique_urls:
+        return results
+
+    store_url = _get_store_base_url()
+    domain = urllib.parse.urlparse(store_url).netloc
+    logger.info(f"\nSubmitting {len(unique_urls)} video-updated product URL(s) to Bing & Google...")
+    for u in unique_urls:
+        logger.info(f"  -> {u}")
+
+    if dry_run:
+        logger.info("[DRY-RUN] Skipping live IndexNow, Bing Webmaster, Google Indexing API, and GSC Sitemap calls.")
+        return results
+
+    # 1. IndexNow (Bing / Yandex)
+    try:
+        indexnow_key = (get_secret("INDEXNOW_KEY") or "c5def3bf8d13211be2bacf8d13211be2").strip()
+        if indexnow_key and domain:
+            resp = requests.post(
+                "https://api.indexnow.org/indexnow",
+                json={
+                    "host": domain,
+                    "key": indexnow_key,
+                    "keyLocation": f"{store_url}/{indexnow_key}.txt",
+                    "urlList": unique_urls,
+                },
+                headers={"Content-Type": "application/json; charset=utf-8"},
+                timeout=15,
+            )
+            if resp.status_code in (200, 202):
+                results["indexnow_ok"] = True
+                logger.info(f"  ✓ IndexNow (Bing/Yandex): HTTP {resp.status_code} ({len(unique_urls)} URL(s))")
+            else:
+                logger.warning(f"  ! IndexNow status {resp.status_code}: {resp.text[:200]}")
+    except Exception as exc:
+        logger.warning(f"  ! IndexNow error: {exc}")
+
+    # 2. Bing Webmaster URL Submission API (SubmitUrlbatch)
+    try:
+        bing_key = ""
+        try:
+            bing_key = (get_secret("BING_WEBMASTER_API_KEY") or "").strip()
+        except Exception:
+            bing_key = os.environ.get("BING_WEBMASTER_API_KEY", "").strip()
+        if bing_key:
+            resp = requests.post(
+                f"https://ssl.bing.com/webmaster/api.svc/json/SubmitUrlbatch?apikey={bing_key}",
+                json={"siteUrl": store_url, "urlList": unique_urls},
+                headers={"Content-Type": "application/json; charset=utf-8"},
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                results["bing_webmaster_ok"] = True
+                logger.info(f"  ✓ Bing Webmaster SubmitUrlbatch: HTTP 200 ({len(unique_urls)} URL(s))")
+            else:
+                logger.warning(f"  ! Bing Webmaster SubmitUrlbatch status {resp.status_code}: {resp.text[:200]}")
+        else:
+            logger.info("  - BING_WEBMASTER_API_KEY not set; relying on IndexNow for Bing.")
+    except Exception as exc:
+        logger.warning(f"  ! Bing Webmaster API error: {exc}")
+
+    # 3. Google Indexing API + Search Console Sitemap ping
+    sa_key = _load_google_sa_key()
+    if not sa_key:
+        logger.warning("  ! GOOGLE_SA_KEY_JSON unavailable; skipping Google indexing & sitemap submission.")
+        return results
+
+    try:
+        idx_token = _get_google_oauth_token(sa_key, "https://www.googleapis.com/auth/indexing")
+        for u in unique_urls:
+            resp = requests.post(
+                "https://indexing.googleapis.com/v3/urlNotifications:publish",
+                headers={"Authorization": f"Bearer {idx_token}", "Content-Type": "application/json"},
+                json={"url": u, "type": "URL_UPDATED"},
+                timeout=15,
+            )
+            if resp.status_code == 200:
+                results["google_indexing_ok"] += 1
+                logger.info(f"  ✓ Google Indexing API (URL_UPDATED): {u}")
+            else:
+                logger.warning(f"  ! Google Indexing API status {resp.status_code} for {u}: {resp.text[:180]}")
+                if resp.status_code in (403, 429):
+                    break
+            time.sleep(0.15)
+    except Exception as exc:
+        logger.warning(f"  ! Google Indexing API error: {exc}")
+
+    try:
+        gsc_token = _get_google_oauth_token(sa_key, "https://www.googleapis.com/auth/webmasters")
+        sites_resp = requests.get(
+            "https://www.googleapis.com/webmasters/v3/sites",
+            headers={"Authorization": f"Bearer {gsc_token}"},
+            timeout=15,
+        )
+        sites_resp.raise_for_status()
+        site_url = None
+        for entry in sites_resp.json().get("siteEntry", []):
+            candidate = entry.get("siteUrl", "")
+            if domain.lower() in candidate.lower():
+                site_url = candidate
+                break
+        if not site_url:
+            site_url = f"{store_url}/"
+
+        sitemap_url = f"{store_url}/sitemap.xml"
+        gsc_endpoint = (
+            "https://www.googleapis.com/webmasters/v3/sites/"
+            f"{urllib.parse.quote_plus(site_url)}/sitemaps/{urllib.parse.quote_plus(sitemap_url)}"
+        )
+        sm_resp = requests.put(
+            gsc_endpoint,
+            headers={"Authorization": f"Bearer {gsc_token}", "Content-Type": "application/json"},
+            timeout=15,
+        )
+        if sm_resp.status_code in (200, 204):
+            results["google_sitemap_ok"] = True
+            logger.info(f"  ✓ Google Search Console Sitemap submitted: {sitemap_url} ({site_url})")
+        else:
+            logger.warning(f"  ! GSC Sitemap submit status {sm_resp.status_code}: {sm_resp.text[:180]}")
+    except Exception as exc:
+        logger.warning(f"  ! Google Search Console Sitemap ping error: {exc}")
+
+    return results
+
+
 # ── Prioritization & Scoring (Top 250 Selection) ──────────────────────────────
 
 def normalize_category(product_type: str, title: str) -> str:
@@ -935,6 +1189,8 @@ def main() -> int:
     ap.add_argument("--min-price", type=float, default=30.0, help="Minimum product price for auto-selection")
     ap.add_argument("--max-per-category", type=int, default=60, help="Per-category cap out of 250 slots")
     ap.add_argument("--no-recycle", action="store_true", help="Do not delete OOS videos when at 250 limit")
+    ap.add_argument("--sync-metafield", action="store_true", help="Sync shop.metafields.custom.video_products only")
+    ap.add_argument("--skip-indexing", action="store_true", help="Skip Bing and Google indexing submissions after upload")
     ap.add_argument("--check-slots-only", action="store_true", help="Fast capacity + candidate check only (no Playwright/FFmpeg)")
     ap.add_argument("--dry-run", action="store_true", help="Simulate without mutating Shopify")
     ap.add_argument("--apply", action="store_true", help="Execute deletions and uploads on Shopify")
@@ -942,6 +1198,9 @@ def main() -> int:
     args = ap.parse_args()
 
     is_apply = args.apply and not args.dry_run
+    if args.sync_metafield:
+        sync_shop_video_metafield()
+        return 0
     handles_list = [h.strip() for h in args.handles.split(",") if h.strip()] if args.handles else None
 
     logger.info("Auditing Shopify video capacity and products...")
@@ -997,6 +1256,8 @@ def main() -> int:
     remaining_free = free_slots
     uploaded = 0
     failed = 0
+    store_url = _get_store_base_url()
+    uploaded_urls: List[str] = []
 
     with tempfile.TemporaryDirectory(prefix="shopify_3s_vid_") as tmp_str:
         tmp_dir = Path(tmp_str)
@@ -1017,6 +1278,7 @@ def main() -> int:
                     logger.info(f"  [DRY-RUN] Would recycle {rec['id']} ({rec['reason']}, handles={rec['handles']}) first.")
                 logger.info(f"  [DRY-RUN] Would animate '{prod['images'][0]}' -> 3.0s MP4 and upload to {prod['id']}.")
                 uploaded += 1
+                uploaded_urls.append(f"{store_url}/products/{handle}")
                 continue
 
             out_3s = tmp_dir / f"{handle}_3s.mp4"
@@ -1044,11 +1306,27 @@ def main() -> int:
                 vid_gid = upload_video_to_product(prod, out_3s, alt_text)
                 logger.info(f"  ✓ Uploaded & positioned: {vid_gid}")
                 uploaded += 1
+                uploaded_urls.append(f"{store_url}/products/{handle}")
             except Exception as exc:
                 logger.error(f"  ✗ Shopify upload failed for '{handle}': {exc}")
                 failed += 1
 
     logger.info(f"\nSummary: succeeded={uploaded}, failed={failed}, mode={'APPLY' if is_apply else 'DRY-RUN'}")
+    if is_apply and uploaded > 0:
+        try:
+            sync_shop_video_metafield()
+        except Exception as exc:
+            logger.warning(f"Non-fatal metafield sync warning: {exc}")
+    if uploaded_urls and not args.skip_indexing:
+        submit_urls_to_bing_and_google(uploaded_urls, dry_run=not is_apply)
+    if args.github_output:
+        write_github_outputs(
+            args.github_output,
+            {
+                "uploaded_count": uploaded,
+                "uploaded_urls": ",".join(uploaded_urls),
+            },
+        )
     if is_apply and uploaded == 0 and failed > 0:
         return 1
     return 0
