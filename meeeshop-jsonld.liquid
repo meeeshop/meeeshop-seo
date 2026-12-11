@@ -9,7 +9,7 @@
       "name": "MeeeShop",
       "url": "{{ shop.url }}",
       "logo": {"@type": "ImageObject", "url": "{{ shop.url }}/cdn/shop/files/logo.png"},
-      "description": "Premium women's fashion with free US shipping on orders over $75 and 7-day returns",
+      "description": "Premium women's fashion with free US shipping on all orders and 7-day returns",
       "contactPoint": {"@type": "ContactPoint", "contactType": "Customer Service", "email": "support@meeeshop.com"},
       "sameAs": ["https://pinterest.com/meeeshop", "https://www.youtube.com/@meeeshop"]
     },
@@ -66,7 +66,7 @@
             },
             "shippingRate": {
               "@type": "MonetaryAmount",
-              "value": {% if v.price >= 7500 %}"0.00"{% else %}"6.95"{% endif %},
+              "value": "0.00",
               "currency": "USD"
             },
             "deliveryTime": {
@@ -169,7 +169,7 @@
             "name": "What is the shipping cost and return policy?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "We offer free US shipping on orders over $75 and a hassle-free 7-day return policy on all eligible purchases."
+              "text": "We offer free US shipping on all US orders and a hassle-free 7-day return policy on all eligible purchases."
             }
           }
         {%- elsif cat == 'Bottoms' -%}
@@ -219,7 +219,7 @@
             "name": "What returns and shipping options are available?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "This item qualifies for free US shipping (orders $75+) and is backed by our standard 7-day return policy."
+              "text": "This item qualifies for free US shipping on all US orders and is backed by our standard 7-day return policy."
             }
           }
         {%- elsif cat == 'Skirts' -%}
@@ -269,7 +269,7 @@
             "name": "Is shipping free for this item?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes, free US shipping is automatically applied to all orders over $75, and returns are accepted within 7 days."
+              "text": "Yes, free US shipping is automatically applied to all US orders, and returns are accepted within 7 days."
             }
           }
         {%- elsif cat == 'Bags' -%}
@@ -344,7 +344,7 @@
             "name": "What shipping and return policies apply?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "All orders over $75 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items."
+              "text": "All US orders qualify for free shipping. We also provide a standard 7-day return policy on all unworn items."
             }
           }
         {%- endif -%}

@@ -62,16 +62,22 @@ except Exception as _e:
 API_VERSION = "2024-10"
 
 # ---------------------------------------------------------------------------
-# Unit Economics Parameters (Shop App & Storefront)
+# Unit Economics Parameters (Web/Organic Competitive Pricing + Shop App Guard)
 # ---------------------------------------------------------------------------
-SHOP_APP_CAC = 29.00               # Fixed acquisition fee per converted Shop App customer
+SHOP_APP_CAC = 0.00                # Removed $29 CAC from web/Google/Pinterest prices
 SHOPIFY_CAPITAL_RATE = 0.10        # 10% deduction on gross store revenue
 PAYMENT_GATEWAY_RATE = 0.029       # ~2.9% Shopify Payments / Shop Pay processing fee
 PAYMENT_FIXED_FEE = 0.30           # $0.30 fixed processing fee
-ESTIMATED_DROPSHIP_SHIPPING = 7.50  # Average vendor dropship & handling fee
-TARGET_MIN_PROFIT = 10.00          # Minimum target net profit per single-item order
-MIN_PRICE_FLOOR = 74.99            # Minimum price floor to safeguard margins
+DEFAULT_DROPSHIP_SHIPPING = 10.00  # Flat $10.00 vendor shipping reserve per item
+TARGET_MIN_PROFIT = 20.00          # Guarantee at least +$20.00 net profit per item
+MIN_PRICE_FLOOR = 49.99            # Minimum price floor (guarantees >= $20 profit on >= $12 cost)
+SHOP_APP_MIN_PRICE = 120.00        # Products under $120 are tagged 'exclude-shop-app'
 API_DELAY_SECONDS = 0.4            # Delay between Shopify API calls to respect rate limits
+
+
+def get_vendor_shipping(vendor: str) -> float:
+    """Reserve flat $10.00 dropship shipping per item across all vendors."""
+    return DEFAULT_DROPSHIP_SHIPPING
 
 # ---------------------------------------------------------------------------
 # Category Market Ceilings (Standard Everyday Fashion)
@@ -367,74 +373,35 @@ def calculate_optimal_price_and_eligibility(
     product_type: str
 ) -> Tuple[float, bool, str]:
     """
-    Intelligent Dual-Tier Pricing:
-    
-    1. Premium & Specialty Items (e.g. equestrian breeches, cashmere, silk, leather, coats):
-       - Recognizes authentic high-ticket value.
-       - Expands ceiling up to $249 - $349+.
-       - Preserves full luxury/technical price point ($150 - $220+).
-       - Approves for Shop App (exclude_from_shop = False) because high ticket orders
-         generate massive +$35 to +$60+ net profit after the $29 CAC!
+    Vendor-Aware Web/Organic Competitive Pricing + Shop App $120 Guardrail:
 
-    2. Everyday Fashion Items (basic tops, casual shorts, graphic tees):
-       - Enforces strict category ceilings ($64.99 tees, $84.99 tops, $104.99 bottoms).
-       - If required break-even price exceeds category ceiling:
-         -> Caps price at competitive ceiling (so shoppers buy!).
-         -> Excludes from Shop App (exclude_from_shop = True) so it sells profitably
-            on Web / Google / Pinterest with NO $29 CAC.
+    1. Calculates the exact profitable Universal Free Shipping price from:
+       (unit_cost + vendor_shipping + $0.30 + target_profit) / (1 - 0.10 - 0.029)
+       with target_profit = max($12.00, unit_cost * 0.30).
+    2. Snaps to clean boutique endings (x4.99 or x9.99), floored at MIN_PRICE_FLOOR ($44.99).
+    3. Excludes any product whose NEW final price is < $120.00 from Shop App
+       ('exclude-shop-app' tag) so Shop App's $40 CAC never hits <$120 items.
     """
     is_premium, premium_reason = is_legitimately_premium(title, vendor, product_type, unit_cost, current_price)
     category, std_ceiling = get_category_market_ceiling(title, product_type)
+    vendor_shipping = get_vendor_shipping(vendor)
 
-    if is_premium:
-        # Dynamic premium ceiling based on wholesale cost or luxury tier
-        if unit_cost and unit_cost > 0:
-            premium_ceiling = max(249.99, snap_to_ending(unit_cost * 2.4))
-        else:
-            premium_ceiling = max(249.99, snap_to_ending(current_price * 1.3))
-
-        # Calculate price to ensure full profit
-        if unit_cost and unit_cost > 0:
-            vendor_payout = unit_cost + ESTIMATED_DROPSHIP_SHIPPING
-            # For premium items, target higher net profit ($20 - $40+)
-            premium_target_profit = max(TARGET_MIN_PROFIT, unit_cost * 0.35)
-            required_raw = (vendor_payout + SHOP_APP_CAC + PAYMENT_FIXED_FEE + premium_target_profit) / (1.0 - SHOPIFY_CAPITAL_RATE - PAYMENT_GATEWAY_RATE)
-            raw_target = max(current_price, required_raw, unit_cost * 2.0)
-        else:
-            raw_target = max(current_price, 129.99)
-
-        final_price = snap_to_ending(min(raw_target, premium_ceiling))
-        # High-ticket premium items are fully profitable and approved on Shop App
-        return final_price, False, f"PREMIUM ({premium_reason})"
-
-    # --- Everyday / Standard Fashion Path ---
     if unit_cost is not None and unit_cost > 0:
-        vendor_payout = unit_cost + ESTIMATED_DROPSHIP_SHIPPING
-        required_raw = (vendor_payout + SHOP_APP_CAC + PAYMENT_FIXED_FEE + TARGET_MIN_PROFIT) / (1.0 - SHOPIFY_CAPITAL_RATE - PAYMENT_GATEWAY_RATE)
-        required_price = snap_to_ending(max(MIN_PRICE_FLOOR, required_raw))
+        vendor_payout = unit_cost + vendor_shipping
+        target_profit = max(TARGET_MIN_PROFIT, unit_cost * 0.30)
+        required_raw = (vendor_payout + SHOP_APP_CAC + PAYMENT_FIXED_FEE + target_profit) / (
+            1.0 - SHOPIFY_CAPITAL_RATE - PAYMENT_GATEWAY_RATE
+        )
+        final_price = snap_to_ending(max(MIN_PRICE_FLOOR, required_raw))
+        exclude_from_shop = final_price < SHOP_APP_MIN_PRICE
+        tier = f"PREMIUM ({premium_reason})" if is_premium else f"STANDARD ({category})"
+        return final_price, exclude_from_shop, tier
 
-        if required_price <= std_ceiling and unit_cost <= 55.0:
-            # Safe, competitive, and profitable on Shop App
-            final_price = snap_to_ending(max(required_price, current_price))
-            return final_price, False, f"STANDARD ({category})"
-        else:
-            # Over ceiling: Cap at category ceiling to preserve customer conversion, exclude from Shop App
-            capped_price = min(max(MIN_PRICE_FLOOR, current_price), std_ceiling)
-            capped_price = snap_to_ending(capped_price)
-            return capped_price, True, f"CAPPED & EXCLUDED (exceeds ${std_ceiling:.2f} ceiling)"
-    else:
-        # Fallback when unit cost is not provided:
-        # Preserve prices that are already at or above MIN_PRICE_FLOOR to prevent creeping inflation on repeated force runs.
-        if current_price >= MIN_PRICE_FLOOR and is_valid_ending(current_price):
-            target = current_price
-        elif current_price < MIN_PRICE_FLOOR:
-            target = snap_to_ending(max(MIN_PRICE_FLOOR, current_price + 20.0))
-        else:
-            target = snap_to_ending(current_price)
-
-        if target > std_ceiling:
-            return std_ceiling, True, f"CAPPED & EXCLUDED (exceeds ${std_ceiling:.2f})"
-        return target, False, f"STANDARD ({category})"
+    # Fallback when unit cost is not provided
+    final_price = snap_to_ending(max(MIN_PRICE_FLOOR, current_price))
+    exclude_from_shop = final_price < SHOP_APP_MIN_PRICE
+    tier = f"PREMIUM ({premium_reason})" if is_premium else f"STANDARD ({category})"
+    return final_price, exclude_from_shop, tier
 
 
 # ---------------------------------------------------------------------------
@@ -568,11 +535,11 @@ def update_product_prices(products: List[Dict], batch_index: int = 0,
             continue
 
         product_max_price = max(valid_prices)
-        avg_cost = sum(valid_costs) / len(valid_costs) if valid_costs else None
+        max_cost = max(valid_costs) if valid_costs else None
 
         uniform_target, must_exclude, tier_label = calculate_optimal_price_and_eligibility(
             current_price=product_max_price,
-            unit_cost=avg_cost,
+            unit_cost=max_cost,
             title=product.get("title", ""),
             vendor=vendor,
             product_type=product_type

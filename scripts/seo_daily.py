@@ -699,7 +699,7 @@ def _get_item_price(item):
 
 def build_meta_title(title, product_type='', tags='', price=None, size_label=None):
     """Build a commercial <=60-char meta title without inaccurate hardcoded size ranges."""
-    free_ship_eligible = (price is not None and price >= 75.0)
+    free_ship_eligible = True  # Universal Free US Shipping on all orders
     candidates = []
     if size_label and free_ship_eligible:
         candidates.append(f"{title} | {size_label} | Free US Shipping")
@@ -773,21 +773,21 @@ def build_meta_desc(title, product_type='', tags='', gsc_keywords=None, body_htm
 
     if spec_snippet:
         templates = [
-            f"Shop {clean_title} at MeeeShop — {spec_snippet}. Free US shipping $75+ & 7-day returns.",
-            f"Discover {clean_title} at MeeeShop featuring {spec_snippet}. Free US shipping $75+ & easy 7-day returns.",
+            f"Shop {clean_title} at MeeeShop — {spec_snippet}. Free US shipping & 7-day returns.",
+            f"Discover {clean_title} at MeeeShop featuring {spec_snippet}. Free US shipping & easy 7-day returns.",
             f"Buy {clean_title} at MeeeShop: {spec_snippet}. Free US shipping over $75 & 7-day returns.",
         ]
     else:
         templates = [
-            f"Shop {clean_title} at MeeeShop — women's boutique fashion with free US shipping $75+ & easy 7-day returns.",
+            f"Shop {clean_title} at MeeeShop — women's boutique fashion with free US shipping & easy 7-day returns.",
             f"Discover {clean_title} at MeeeShop. Trendy US women's boutique style with free shipping $75+ & 7-day returns.",
-            f"Get {clean_title} from MeeeShop — flattering women's boutique style with free US shipping $75+ & 7-day returns.",
+            f"Get {clean_title} from MeeeShop — flattering women's boutique style with free US shipping & 7-day returns.",
         ]
 
     desc = templates[idx]
     if len(desc) > 155 and spec_snippet:
         # Retry without spec_snippet if combined string exceeds 155 chars
-        desc = f"Shop {clean_title} at MeeeShop — women's boutique style with free US shipping $75+ & 7-day returns."
+        desc = f"Shop {clean_title} at MeeeShop — women's boutique style with free US shipping & 7-day returns."
     return truncate(desc, 155)[:155]
 
 
@@ -1298,7 +1298,7 @@ def build_templated_qa(title, cat, word):
             ("How should I wash and care for this {word}?", 
              "To maintain the fabric quality, we recommend hand washing or machine washing on a delicate cycle with cold water, then hanging or lying flat to dry."),
             ("What is the shipping cost and return policy?", 
-             "We offer free US shipping on orders over $75 and a hassle-free 7-day return policy on all eligible purchases.")
+             "We offer free US shipping on all US orders and a hassle-free 7-day return policy on all eligible purchases.")
         ],
         'Bottoms': [
             ("What is the rise and length of the {title}?", 
@@ -1314,7 +1314,7 @@ def build_templated_qa(title, cat, word):
             ("Does this {word} fit true to size?", 
              "Yes, the {title} fits true to size for standard layering. If you prefer an oversized fit, we suggest ordering one size up."),
             ("What returns and shipping options are available?", 
-             "This item qualifies for free US shipping (orders $75+) and is backed by our standard 7-day return policy.")
+             "This item qualifies for free US shipping on all US orders and is backed by our standard 7-day return policy.")
         ],
         'Skirts': [
             ("What is the length of the {title}?", 
@@ -1330,7 +1330,7 @@ def build_templated_qa(title, cat, word):
             ("How do I care for this {word}?", 
              "We suggest washing the {title} inside out in cold water on a gentle cycle, then hang drying to preserve the fabric and fit."),
             ("Is shipping free for this item?", 
-             "Yes, free US shipping is automatically applied to all orders over $75, and returns are accepted within 7 days.")
+             "Yes, free US shipping is automatically applied to all all US orders, and returns are accepted within 7 days.")
         ],
         'Bags': [
             ("What are the dimensions of the {title}?", 
@@ -1354,7 +1354,7 @@ def build_templated_qa(title, cat, word):
             ("What are the care instructions for this {word}?", 
              "We recommend washing in cold water with similar colors and hang drying or laying flat to preserve the color and texture of the fabric."),
             ("What shipping and return policies apply?", 
-             "All orders over $75 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items.")
+             "All all US orders qualify for free shipping. We also provide a standard 7-day return policy on all unworn items.")
         ]
     }
     
@@ -1995,7 +1995,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
       "name": "MeeeShop",
       "url": "{{ shop.url }}",
       "logo": {"@type": "ImageObject", "url": "{{ shop.url }}/cdn/shop/files/logo.png"},
-      "description": "Premium women's fashion with free US shipping on orders over $75 and 7-day returns",
+      "description": "Premium women's fashion with free US shipping on all US orders and 7-day returns",
       "contactPoint": {"@type": "ContactPoint", "contactType": "Customer Service", "email": "support@meeeshop.com"},
       "sameAs": ["https://pinterest.com/meeeshop", "https://www.youtube.com/@meeeshop"]
     },
@@ -2177,7 +2177,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "What is the shipping cost and return policy?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "We offer free US shipping on orders over $75 and a hassle-free 7-day return policy on all eligible purchases."
+              "text": "We offer free US shipping on all US orders and a hassle-free 7-day return policy on all eligible purchases."
             }
           }
         {%- elsif cat == 'Bottoms' -%}
@@ -2227,7 +2227,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "What returns and shipping options are available?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "This item qualifies for free US shipping (orders $75+) and is backed by our standard 7-day return policy."
+              "text": "This item qualifies for free US shipping on all US orders and is backed by our standard 7-day return policy."
             }
           }
         {%- elsif cat == 'Skirts' -%}
@@ -2277,7 +2277,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "Is shipping free for this item?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes, free US shipping is automatically applied to all orders over $75, and returns are accepted within 7 days."
+              "text": "Yes, free US shipping is automatically applied to all all US orders, and returns are accepted within 7 days."
             }
           }
         {%- elsif cat == 'Bags' -%}
@@ -2352,7 +2352,7 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
             "name": "What shipping and return policies apply?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "All orders over $75 qualify for free shipping. We also provide a standard 7-day return policy on all unworn items."
+              "text": "All all US orders qualify for free shipping. We also provide a standard 7-day return policy on all unworn items."
             }
           }
         {%- endif -%}
@@ -2557,7 +2557,7 @@ def validate_seo(item, item_type, existing_mfs, gsc_keywords=None):
     cur_meta_desc = existing_mfs.get('global.description_tag', {}).get('value', '')
     desc_ok = (
         "7-day return" in cur_meta_desc
-        and "$75" in cur_meta_desc
+        and "free" in cur_meta_desc.lower()
         and ("at MeeeShop" in cur_meta_desc or "from MeeeShop" in cur_meta_desc)
         and "women's bottom" not in cur_meta_desc.lower()
         and "Perfect for " not in cur_meta_desc
@@ -3136,7 +3136,7 @@ def main():
 
             new_meta_title = expected_mt
             new_meta_desc = truncate(
-                f"{title} at MeeeShop. Women's boutique fashion with free US shipping $75+ & 7-day returns.",
+                f"{title} at MeeeShop. Women's boutique fashion with free US shipping & 7-day returns.",
                 155
             )
             if args.dry_run:
@@ -3235,7 +3235,7 @@ def main():
 
                 new_meta_title = expected_mt
                 new_meta_desc = truncate(
-                    f"Shop {title} at MeeeShop. Women's boutique fashion with free US shipping $75+ & 7-day returns.",
+                    f"Shop {title} at MeeeShop. Women's boutique fashion with free US shipping & 7-day returns.",
                     155
                 )
                 if args.dry_run:
@@ -3412,7 +3412,7 @@ def main():
                     print(f"  [GSC] No queries found for article handle '{article['handle']}' in position 8-20 with CTR < 5%")
                 kw_suffix = f" {', '.join(gsc_kw)}." if gsc_kw else ""
                 new_meta_desc = truncate(
-                    f"{title} - MeeeShop Style Guide. Women's fashion tips & outfit ideas with free US shipping $75+.",
+                    f"{title} - MeeeShop Style Guide. Women's fashion tips & outfit ideas with free US shipping.",
                     155
                 )
                 if args.dry_run:
