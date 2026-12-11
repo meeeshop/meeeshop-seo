@@ -49,6 +49,7 @@ def _get_api_keys(primary_name: str, fallback_names: List[str]) -> List[str]:
 
 _GROQ_KEYS = _get_api_keys("GROQ_API_KEY", ["GROQ_API_KEY_FALLBACK", "FALLBACK_GROQ_API_KEY"])
 _OPENROUTER_KEYS = _get_api_keys("OPENROUTER_API_KEY", ["OPENROUTER_API_KEY_FALLBACK", "FALLBACK_OPENROUTER_API_KEY"])
+_GEMINI_KEYS = _get_api_keys("GEMINI_API_KEY", ["GOOGLE_API_KEY"])
 
 GROQ_KEY = _GROQ_KEYS[0] if _GROQ_KEYS else ""
 OPENROUTER_KEY = _OPENROUTER_KEYS[0] if _OPENROUTER_KEYS else ""
@@ -146,7 +147,7 @@ def _call_groq(prompt: str, max_tokens: int = 400, temperature: float = 0.7) -> 
                 if r.status_code == 200:
                     data = r.json()
                     msg = data.get("choices", [{}])[0].get("message", {})
-                    content = _clean_response_text(msg.get("content") or msg.get("reasoning"))
+                    content = _clean_response_text(msg.get("content"))
                     if content:
                         return content
 
@@ -199,7 +200,7 @@ def _call_openrouter(prompt: str, max_tokens: int = 400, temperature: float = 0.
                     choices = data.get("choices", [])
                     if choices:
                         msg = choices[0].get("message", {})
-                        content = _clean_response_text(msg.get("content") or msg.get("reasoning"))
+                        content = _clean_response_text(msg.get("content"))
                         if content:
                             return content
 
@@ -221,9 +222,50 @@ def _call_openrouter(prompt: str, max_tokens: int = 400, temperature: float = 0.
     raise RuntimeError(f"All OpenRouter keys and models failed: {last_error}")
 
 
+def _call_gemini(prompt: str, max_tokens: int = 400, temperature: float = 0.7) -> str:
+    if not _GEMINI_KEYS:
+        raise RuntimeError("No GEMINI_API_KEY configured")
+
+    last_error = None
+    models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]
+    for key in _GEMINI_KEYS:
+        for model in models:
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}"
+            try:
+                r = _session.post(
+                    url,
+                    headers={"Content-Type": "application/json"},
+                    json={
+                        "contents": [{"parts": [{"text": prompt}]}],
+                        "generationConfig": {
+                            "maxOutputTokens": max_tokens,
+                            "temperature": temperature,
+                        },
+                    },
+                    timeout=25,
+                )
+                if r.status_code == 200:
+                    data = r.json()
+                    cands = data.get("candidates", [])
+                    if cands:
+                        parts = cands[0].get("content", {}).get("parts", [])
+                        text = "".join(p.get("text", "") for p in parts)
+                        cleaned = _clean_response_text(text)
+                        if cleaned:
+                            return cleaned
+                if r.status_code in (400, 404):
+                    continue
+                last_error = f"HTTP {r.status_code}: {r.text[:120]}"
+            except Exception as e:
+                last_error = str(e)
+                continue
+    raise RuntimeError(f"All Gemini keys and models failed: {last_error}")
+
+
 _PROVIDERS = [
     ("Groq",       _call_groq),
     ("OpenRouter", lambda p, m, t: _call_openrouter(p, m, t, "seo")),
+    ("Gemini",     _call_gemini),
 ]
 
 

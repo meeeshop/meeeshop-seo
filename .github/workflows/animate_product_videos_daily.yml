@@ -1,0 +1,167 @@
+name: Animate & Upload 3s Product Videos to Shopify
+
+# Two-job workflow to minimize GitHub Actions minutes:
+#   1) check_capacity (~15s, no Playwright/FFmpeg): checks Shopify 250-video limit
+#      (including recyclable OOS/orphan slots) and eligible products.
+#      If 0 slots are available, job 2 is skipped completely.
+#   2) animate_and_upload: installs FFmpeg + Playwright Chromium and animates up to
+#      `available_slots` 3s clips (no text overlay) and uploads them to product media.
+
+on:
+  schedule:
+    - cron: '0 10 * * *'   # Daily at 10:00 UTC (5:00 AM EST), after OOS cleanup
+  workflow_dispatch:
+    inputs:
+      count:
+        description: 'Max products to animate and upload per run'
+        required: false
+        default: '10'
+        type: string
+      handles:
+        description: 'Optional comma-separated Shopify product handles to target'
+        required: false
+        default: ''
+        type: string
+      dry_run:
+        description: 'Dry run (simulate selection and recycling without mutating Shopify)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
+      recycle_oos:
+        description: 'Recycle oldest out-of-stock product videos when at 250 cap'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+      submit_indexing:
+        description: 'Submit uploaded product URLs to Bing (IndexNow/Webmaster) and Google (Indexing API/GSC Sitemap)'
+        required: false
+        default: 'true'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONUNBUFFERED: "1"
+  PYTHON_VERSION: "3.12"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: animate-product-videos
+  cancel-in-progress: false
+
+jobs:
+  check_capacity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      should_run: ${{ steps.check.outputs.should_run }}
+      available_slots: ${{ steps.check.outputs.available_slots }}
+      used_slots: ${{ steps.check.outputs.used_slots }}
+      recyclable_oos: ${{ steps.check.outputs.recyclable_oos }}
+      eligible_candidates: ${{ steps.check.outputs.eligible_candidates }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install lightweight preflight dependencies
+        run: pip install --quiet requests cryptography
+
+      - name: Check Shopify 250-video slot availability
+        id: check
+        env:
+          ENCRYPTION_KEY_PRIMARY: ${{ secrets.ENCRYPTION_KEY_PRIMARY }}
+          ENCRYPTION_KEY_FALLBACK: ${{ secrets.ENCRYPTION_KEY_FALLBACK }}
+        run: |
+          COUNT="${{ github.event.inputs.count || '10' }}"
+          HANDLES="${{ github.event.inputs.handles }}"
+          NO_RECYCLE_FLAG=""
+          if [ "${{ github.event.inputs.recycle_oos }}" = "false" ]; then
+            NO_RECYCLE_FLAG="--no-recycle"
+          fi
+          HANDLES_ARGS=()
+          if [ -n "$HANDLES" ]; then
+            HANDLES_ARGS=(--handles "$HANDLES")
+          fi
+          python scripts/animate_and_upload_product_videos.py \
+            --check-slots-only \
+            --count "$COUNT" \
+            $NO_RECYCLE_FLAG \
+            "${HANDLES_ARGS[@]}" \
+            --github-output "$GITHUB_OUTPUT"
+
+  animate_and_upload:
+    needs: check_capacity
+    if: needs.check_capacity.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: 'pip'
+          cache-dependency-path: requirements.txt
+
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+
+      - name: Install Python dependencies & Playwright
+        run: |
+          pip install -r requirements.txt
+          pip install playwright
+          python -m playwright install --with-deps chromium
+
+      - name: Animate 3s clips, upload to Shopify, and submit to Bing & Google indexing
+        env:
+          ENCRYPTION_KEY_PRIMARY: ${{ secrets.ENCRYPTION_KEY_PRIMARY }}
+          ENCRYPTION_KEY_FALLBACK: ${{ secrets.ENCRYPTION_KEY_FALLBACK }}
+          BING_WEBMASTER_API_KEY: ${{ secrets.BING_WEBMASTER_API_KEY }}
+        run: |
+          SLOTS="${{ needs.check_capacity.outputs.available_slots }}"
+          HANDLES="${{ github.event.inputs.handles }}"
+          MODE_FLAG="--apply"
+          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+            MODE_FLAG="--dry-run"
+          fi
+          NO_RECYCLE_FLAG=""
+          if [ "${{ github.event.inputs.recycle_oos }}" = "false" ]; then
+            NO_RECYCLE_FLAG="--no-recycle"
+          fi
+          SKIP_INDEXING_FLAG=""
+          if [ "${{ github.event.inputs.submit_indexing }}" = "false" ]; then
+            SKIP_INDEXING_FLAG="--skip-indexing"
+          fi
+          HANDLES_ARGS=()
+          if [ -n "$HANDLES" ]; then
+            HANDLES_ARGS=(--handles "$HANDLES")
+          fi
+          python scripts/animate_and_upload_product_videos.py \
+            --count "$SLOTS" \
+            $MODE_FLAG \
+            $NO_RECYCLE_FLAG \
+            $SKIP_INDEXING_FLAG \
+            "${HANDLES_ARGS[@]}" \
+            --github-output "$GITHUB_OUTPUT"
+
