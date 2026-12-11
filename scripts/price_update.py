@@ -68,29 +68,16 @@ SHOP_APP_CAC = 0.00                # Removed $29 CAC from web/Google/Pinterest p
 SHOPIFY_CAPITAL_RATE = 0.10        # 10% deduction on gross store revenue
 PAYMENT_GATEWAY_RATE = 0.029       # ~2.9% Shopify Payments / Shop Pay processing fee
 PAYMENT_FIXED_FEE = 0.30           # $0.30 fixed processing fee
-DEFAULT_DROPSHIP_SHIPPING = 10.00  # Fallback vendor dropship & handling fee
-TARGET_MIN_PROFIT = 12.00          # Minimum target net profit per single-item order
-MIN_PRICE_FLOOR = 44.99            # Competitive minimum price floor
+DEFAULT_DROPSHIP_SHIPPING = 10.00  # Flat $10.00 vendor shipping reserve per item
+TARGET_MIN_PROFIT = 20.00          # Guarantee at least +$20.00 net profit per item
+MIN_PRICE_FLOOR = 49.99            # Minimum price floor (guarantees >= $20 profit on >= $12 cost)
 SHOP_APP_MIN_PRICE = 120.00        # Products under $120 are tagged 'exclude-shop-app'
 API_DELAY_SECONDS = 0.4            # Delay between Shopify API calls to respect rate limits
 
-# Real per-vendor shipping costs observed from Shopify Collective orders
-VENDOR_SHIPPING_MAP = {
-    "emory park": 0.00,
-    "mkf dropship": 0.00,
-    "downeast": 7.95,
-    "aili's corner": 8.05,
-    "missfinchny": 8.95,
-    "missfinchnyc": 8.95,
-    "flying tomato": 9.99,
-    "pretty simple": 10.00,
-    "ymi jeans": 12.50,
-}
-
 
 def get_vendor_shipping(vendor: str) -> float:
-    """Return actual vendor dropship shipping cost, defaulting to $10.00."""
-    return VENDOR_SHIPPING_MAP.get((vendor or "").strip().lower(), DEFAULT_DROPSHIP_SHIPPING)
+    """Reserve flat $10.00 dropship shipping per item across all vendors."""
+    return DEFAULT_DROPSHIP_SHIPPING
 
 # ---------------------------------------------------------------------------
 # Category Market Ceilings (Standard Everyday Fashion)
@@ -548,11 +535,11 @@ def update_product_prices(products: List[Dict], batch_index: int = 0,
             continue
 
         product_max_price = max(valid_prices)
-        avg_cost = sum(valid_costs) / len(valid_costs) if valid_costs else None
+        max_cost = max(valid_costs) if valid_costs else None
 
         uniform_target, must_exclude, tier_label = calculate_optimal_price_and_eligibility(
             current_price=product_max_price,
-            unit_cost=avg_cost,
+            unit_cost=max_cost,
             title=product.get("title", ""),
             vendor=vendor,
             product_type=product_type
