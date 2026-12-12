@@ -739,6 +739,9 @@ def generate_feed():
             # High-intent Google Shopping title optimization
             title = build_optimized_feed_title(product, variant, brand, color, size)
                     
+            # Google Merchant Center spec: when identifier_exists is "no" (no valid GTIN),
+            # leave both gtin and mpn blank to avoid conflicting-identifier warnings.
+            has_gtin = bool(gtin_value)
             rows.append({
                 "id": feed_id,
                 "title": title,
@@ -751,9 +754,9 @@ def generate_feed():
                 "price": price,
                 "condition": DEFAULT_CONDITION,
                 "brand": brand,
-                "gtin": gtin_value,
-                "mpn": sku,
-                "identifier_exists": "yes" if gtin_value else "no",
+                "gtin": gtin_value if has_gtin else "",
+                "mpn": sku if has_gtin else "",
+                "identifier_exists": "yes" if has_gtin else "no",
                 "google_product_category": google_cat,
                 "item_group_id": item_group_id,
                 "gender": DEFAULT_GENDER,
