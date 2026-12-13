@@ -794,22 +794,33 @@ def build_meta_desc(title, product_type='', tags='', gsc_keywords=None, body_htm
 # ── Image alt text (Google standard: descriptive, ≤125 chars) ─────────────────
 def build_alt(title, variant_hint='', idx=0, product_type='', tags='', gsc_keywords=None):
     """
-    Build highly descriptive, search-intent rich image alt text for US women's fashion.
-    Caps length strictly at 125 chars (Google Image Search standard).
-    Follows Google Search guidelines: natural visual description per image view without word stuffing.
+    Build clean, descriptive image alt text aligned with the product title for Google & Bing Image Search.
+    - Starts with the exact standardized product title
+    - Avoids duplicate color names or size-only tokens (S/M/L/XL)
+    - Truncates cleanly on a word boundary at <=125 chars without keyword stuffing
     """
     cat, word = detect_cat(title, product_type, tags)
-    
-    parts = [title.strip()]
-    if variant_hint and variant_hint.lower() not in ('default', 'default title', ''):
-        parts.append(f"in {variant_hint.strip()}")
-    if idx > 0:
-        parts.append(f"view {idx + 1}")
-    
-    # Extract natural US female fashion intent descriptors from tags/title
+    clean_title = re.sub(r'\s+', ' ', (title or '')).strip()
+    parts = [clean_title]
+
+    hint_clean = (variant_hint or '').strip()
+    is_size_token = bool(re.fullmatch(r'(xxs|xs|s|m|l|xl|xxl|xxxl|\d{1,2}x[lw]?|\d{1,2})', hint_clean, re.I))
+    if (
+        hint_clean
+        and not is_size_token
+        and hint_clean.lower() not in ('default', 'default title', '')
+        and hint_clean.lower() not in clean_title.lower()
+    ):
+        parts.append(f"in {hint_clean}")
+
+    if idx == 1:
+        parts.append("- alternate view")
+    elif idx > 1:
+        parts.append(f"- view {idx + 1}")
+
     tags_str = (tags if isinstance(tags, str) else ", ".join(tags)).lower()
-    full_text = f"{title} {tags_str} {product_type}".lower()
-    
+    full_text = f"{clean_title} {tags_str} {product_type}".lower()
+
     intent_descriptors = []
     if any(k in full_text for k in ['high waist', 'high rise', 'high-waisted']):
         intent_descriptors.append("High-Waisted")
@@ -820,31 +831,19 @@ def build_alt(title, variant_hint='', idx=0, product_type='', tags='', gsc_keywo
     elif any(k in full_text for k in ['oversized', 'relaxed', 'loose']):
         intent_descriptors.append("Relaxed Fit")
 
-    if any(k in full_text for k in ['boho', 'bohemian']):
-        intent_descriptors.append("Boho Style")
-    elif any(k in full_text for k in ['office', 'work', 'blazer']):
-        intent_descriptors.append("Casual Office Outfit")
-    elif any(k in full_text for k in ['summer', 'vacation', 'beach', 'resort']):
-        intent_descriptors.append("Summer Outfit Idea")
-    elif any(k in full_text for k in ['fall', 'winter', 'knit']):
-        intent_descriptors.append("Fall Wardrobe Essential")
-
     base_alt = " ".join(parts)
     if intent_descriptors and intent_descriptors[0].lower() not in base_alt.lower():
-        base_alt += f" - {intent_descriptors[0]}"
-    
-    # Seamlessly integrate ONE top relevant GSC search term if not already present (no raw comma lists)
-    if gsc_keywords:
-        top_kw = (gsc_keywords[0] if isinstance(gsc_keywords, list) and gsc_keywords else str(gsc_keywords)).strip()
-        if top_kw and top_kw.lower() not in base_alt.lower():
-            space_left = 125 - len(base_alt) - len(" - ")
-            if space_left >= len(top_kw):
-                base_alt += f" - {top_kw.title()}"
+        candidate = f"{base_alt} - {intent_descriptors[0]}"
+        if len(candidate) <= 125:
+            base_alt = candidate
 
-    if word.lower() not in base_alt.lower() and len(base_alt) <= 110:
+    if word.lower() not in base_alt.lower() and len(base_alt) + len(f" ({word})") <= 125:
         base_alt += f" ({word})"
 
-    return base_alt[:125].strip().rstrip('-').strip()
+    if len(base_alt) > 125:
+        base_alt = base_alt[:125].rsplit(' ', 1)[0]
+
+    return base_alt.strip().rstrip('-').strip()
 
 
 def build_collection_alt(title):
