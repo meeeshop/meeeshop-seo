@@ -775,13 +775,13 @@ def build_meta_desc(title, product_type='', tags='', gsc_keywords=None, body_htm
         templates = [
             f"Shop {clean_title} at MeeeShop — {spec_snippet}. Free US shipping & 7-day returns.",
             f"Discover {clean_title} at MeeeShop featuring {spec_snippet}. Free US shipping & easy 7-day returns.",
-            f"Buy {clean_title} at MeeeShop: {spec_snippet}. Free US shipping over $75 & 7-day returns.",
+            f"Shop {clean_title} at MeeeShop: {spec_snippet}. Free US shipping & 7-day returns.",
         ]
     else:
         templates = [
-            f"Shop {clean_title} at MeeeShop — women's boutique fashion with free US shipping & easy 7-day returns.",
-            f"Discover {clean_title} at MeeeShop. Trendy US women's boutique style with free shipping $75+ & 7-day returns.",
-            f"Get {clean_title} from MeeeShop — flattering women's boutique style with free US shipping & 7-day returns.",
+            f"Shop {clean_title} at MeeeShop — boutique style with free US shipping & easy 7-day returns.",
+            f"Discover {clean_title} at MeeeShop. Curated US boutique fashion with free US shipping & 7-day returns.",
+            f"Get {clean_title} from MeeeShop — effortless boutique style with free US shipping & 7-day returns.",
         ]
 
     desc = templates[idx]
@@ -837,9 +837,6 @@ def build_alt(title, variant_hint='', idx=0, product_type='', tags='', gsc_keywo
         if len(candidate) <= 125:
             base_alt = candidate
 
-    if word.lower() not in base_alt.lower() and len(base_alt) + len(f" ({word})") <= 125:
-        base_alt += f" ({word})"
-
     if len(base_alt) > 125:
         base_alt = base_alt[:125].rsplit(' ', 1)[0]
 
@@ -848,18 +845,18 @@ def build_alt(title, variant_hint='', idx=0, product_type='', tags='', gsc_keywo
 
 def build_collection_alt(title):
     clean_title = title.strip()
-    alt = f"{clean_title} - US Women's Fashion & Styling Guide Collection"
+    alt = f"{clean_title} Collection | MeeeShop"
     if len(alt) > 125:
-        alt = f"{clean_title} Collection - US Women's Fashion"
-    return alt[:125].strip()
+        alt = clean_title[:125].rsplit(' ', 1)[0]
+    return alt.strip()
 
 
 def build_article_alt(title):
     clean_title = title.strip()
-    alt = f"{clean_title} - US Women's Fashion & Outfit Style Guide"
+    alt = f"{clean_title} | MeeeShop Style Guide"
     if len(alt) > 125:
-        alt = f"{clean_title} - Women's Fashion Style Guide"
-    return alt[:125].strip()
+        alt = clean_title[:125].rsplit(' ', 1)[0]
+    return alt.strip()
 
 
 def find_file_id_by_filename(filename):
