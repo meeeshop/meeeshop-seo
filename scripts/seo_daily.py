@@ -1620,6 +1620,107 @@ def _build_spec_driven_intro(product: dict, cat: str, word: str, existing_bullet
     return f"{s1} {s2}".strip()
 
 
+def _build_specs_table(product: dict, cat: str, existing_bullets: list[str], raw_html: str) -> str:
+    """
+    Build a structured AEO/GEO Key Specifications HTML table using ONLY verified
+    facts from the product's real bullets, description, and Shopify variants.
+    Never fabricates sizing, dimensions, or material claims.
+    """
+    title = (product.get('title') or '').strip()
+    vendor = (product.get('vendor') or '').strip()
+    v_upper = vendor.upper()
+    brand = '' if (not vendor or v_upper in _BLOCKED_DESC_VENDORS) else ('YMI' if v_upper == 'YMI JEANS' else vendor)
+    vctx = _extract_variant_context(product)
+
+    plain_lines = [re.sub(r'\s+', ' ', strip_html(b)).strip() for b in existing_bullets if strip_html(b).strip()]
+    if not plain_lines and raw_html:
+        plain_lines = [ln.strip() for ln in strip_html(raw_html).splitlines() if ln.strip()]
+
+    def _find_spec(pattern: str) -> str:
+        rx = re.compile(pattern, re.I)
+        for ln in plain_lines:
+            if rx.search(ln) and len(ln) <= 140:
+                return ln.rstrip('.')
+        return ''
+
+    rows = []
+    if brand:
+        rows.append(("Brand", brand))
+
+    mat = _find_spec(r'\b(cotton|polyester|spandex|elastane|rayon|linen|denim|vegan leather|faux leather|pu leather|leather|nylon|acrylic|wool|silk|viscose|modal|lyocell|canvas|suede)\b')
+    if mat:
+        rows.append(("Material / Fabric", mat))
+
+    dims = _find_spec(r'(\d+(?:\.\d+)?\s*(?:"|in\b|inch|inches|cm\b|mm\b)|inseam|rise\b|strap drop|length\b|width\b|height\b|depth\b)')
+    if dims and dims != mat:
+        rows.append(("Dimensions / Measurements", dims))
+
+    fit_line = _find_spec(r'\b(true to size|relaxed fit|slim fit|regular fit|oversized|stretchy|stretch|high rise|mid rise|low rise|tummy control|closure|zipper|snap|magnetic|pocket)\b')
+    if fit_line and fit_line not in (mat, dims):
+        rows.append(("Fit &amp; Construction", fit_line))
+
+    care_line = _find_spec(r'\b(machine wash|hand wash|dry clean|tumble dry|lay flat|spot clean|wipe clean)\b')
+    if care_line:
+        rows.append(("Care Instructions", care_line))
+
+    if vctx['size_label']:
+        rows.append(("Available Sizes", vctx['size_label']))
+    if vctx['colors']:
+        rows.append(("Available Colors", ", ".join(vctx['colors'][:6])))
+
+    if len(rows) < 2:
+        return ''
+
+    rows.append(("Shipping &amp; Returns", "Free US Shipping • 7-Day Return Policy"))
+
+    tr_html = "\n".join(
+        f"    <tr><th>{k}</th><td>{v}</td></tr>"
+        for k, v in rows
+    )
+    return f"<h3>Key Specifications</h3>\n<table>\n  <tbody>\n{tr_html}\n  </tbody>\n</table>"
+
+
+def _build_pdp_faq_html(product: dict, cat: str, word: str, existing_bullets: list[str]) -> str:
+    """
+    Build a concise, factual Frequently Asked Questions block (triggers FAQPage JSON-LD)
+    without fabricating sizing or unverified material claims.
+    """
+    title = (product.get('title') or '').strip()
+    vctx = _extract_variant_context(product)
+    qas = []
+
+    if cat == 'Bags':
+        size_or_spec = next(
+            (re.sub(r'\s+', ' ', strip_html(b)).strip().rstrip('.') for b in existing_bullets
+             if re.search(r'(\d+(?:\.\d+)?\s*(?:"|in|cm)|pocket|strap|zip|closure|leather|canvas)', strip_html(b), re.I)),
+            ""
+        )
+        bag_noun = " (purse)" if any(w in title.lower() for w in ("bag", "handbag", "tote", "purse")) else " handbag (purse)"
+        ans1 = (
+            f"The {title}{bag_noun} features {size_or_spec}. Please check the Product Details &amp; Specs section above for full measurements and compartment details."
+            if size_or_spec
+            else f"Please refer to the Product Details &amp; Specs section above for the exact dimensions, closure, and material details of the {title}{bag_noun}."
+        )
+        qas.append((f"What are the specs and features of the {title} purse?", ans1))
+    else:
+        avail_sizes = f" Available sizes for this item: {vctx['size_label']}." if vctx['size_label'] else ""
+        qas.append((
+            f"How should I choose my size for the {title}?",
+            f"Please refer to the size chart and fit details provided in the product description above before selecting your size.{avail_sizes}"
+        ))
+
+    qas.append((
+        f"What is the shipping and return policy for the {title}?",
+        "MeeeShop offers US shipping and a 7-day return policy on eligible items."
+    ))
+
+    items_html = "\n".join(
+        f"  <p><strong>{q}</strong><br>{a}</p>"
+        for q, a in qas
+    )
+    return f"<h3>Frequently Asked Questions</h3>\n{items_html}"
+
+
 def build_description(product, force=False, gsc_keywords=None):
     """Build a concise, deterministic, spec-driven product description (Option 2: zero AI dependency)."""
     title = product['title']
@@ -1643,6 +1744,8 @@ def build_description(product, force=False, gsc_keywords=None):
         preserved = clean_return_policy(cleaned_source)
         if cat in APPAREL_CATEGORIES and not has_size_table(preserved):
             preserved = preserved.strip() + "\n\n" + build_size_chart(word, cat)
+        if 'frequently asked questions' not in preserved.lower():
+            preserved = preserved.strip() + "\n\n" + _build_pdp_faq_html(product, cat, word, existing_bullets)
         return clean_legacy_query_injections(preserved)
 
     intro = _build_spec_driven_intro(product, cat, word, existing_bullets)
@@ -1652,8 +1755,14 @@ def build_description(product, force=False, gsc_keywords=None):
         bullet_items = "\n".join(f"  <li>{b}</li>" for b in existing_bullets)
         body_parts.append(f"<h3>Product Details &amp; Specs</h3>\n<ul>\n{bullet_items}\n</ul>")
 
+    specs_table = _build_specs_table(product, cat, existing_bullets, raw_html)
+    if specs_table and 'key specifications' not in (existing_table or '').lower():
+        body_parts.append(specs_table)
+
     if cat in APPAREL_CATEGORIES:
         body_parts.append(existing_table if existing_table else build_size_chart(word, cat))
+
+    body_parts.append(_build_pdp_faq_html(product, cat, word, existing_bullets))
 
     final_body = "\n\n".join(part for part in body_parts if part and part.strip())
     return clean_legacy_query_injections(clean_return_policy(final_body))
@@ -2022,13 +2131,21 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
       }
     }
     {%- if template.name == 'product' and product != blank -%}
+    {%- assign schema_brand = product.vendor | strip -%}
+    {%- assign schema_brand_up = schema_brand | upcase -%}
+    {%- if schema_brand == blank or schema_brand_up contains 'WHOLESALE' or schema_brand_up == 'TRENDSI' or schema_brand_up == 'UNKNOWN' or schema_brand_up == 'OTHER' or schema_brand_up == 'DEFAULT' or schema_brand_up == 'MKF DROPSHIP' -%}
+      {%- assign schema_brand = 'MeeeShop' -%}
+    {%- elsif schema_brand_up == 'YMI JEANS' -%}
+      {%- assign schema_brand = 'YMI' -%}
+    {%- endif -%}
     ,{
       "@type": "Product",
       "@id": "{{ shop.url }}/products/{{ product.handle }}",
       "name": {{ product.title | json }},
       "url": "{{ shop.url }}/products/{{ product.handle }}",
       "description": {{ product.description | strip_html | truncate: 500 | json }},
-      "brand": {"@type": "Brand", "name": "MeeeShop"},
+      "brand": {"@type": "Brand", "name": {{ schema_brand | json }}},
+      "audience": {"@type": "PeopleAudience", "suggestedGender": "female"},
       "image": [{% for img in product.images %}"{{ img | image_url: width: 1200 }}"{% unless forloop.last %},{% endunless %}{% endfor %}],
       "offers": [
         {%- for v in product.variants -%}
