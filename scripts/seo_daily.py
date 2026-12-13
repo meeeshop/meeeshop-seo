@@ -2026,51 +2026,51 @@ def update_image_alt(pid, iid, alt, src=None, idx=0):
         print(f"[GraphQL] Exception updating image alt for {media_gid}: {e}", file=sys.stderr)
         success = False
 
-    # 2. Update Filename via fileUpdate if src (CDN URL) is provided
+    # 2. Update Filename via fileUpdate only when current filename is non-descriptive (e.g., IMG_1234, UUID, numeric)
     if src and success:
-        # Extract original filename and extension
         clean_url = src.split('?')[0]
         base = clean_url.split('/')[-1]
         if '.' in base:
             ext = base.rsplit('.', 1)[1].lower()
-            # Generate optimized filename slug from the new alt text
-            slug = slugify(alt)
-            # Ensure unique filename by appending a portion of the media image ID
-            media_suffix = str(iid)[-6:] if iid else str(int(time.time() * 1000))[-6:]
-            if idx > 0:
-                slug = f"{slug[:50].strip('-')}-view-{idx+1}-{media_suffix}"
-            else:
-                slug = f"{slug[:50].strip('-')}-{media_suffix}"
-            new_filename = f"{slug}.{ext}"
-            
-            # Always replace old filename with the new clean Google-supported filename if different
-            current_name = base.rsplit('.', 1)[0].lower()
-            if base.lower() != new_filename.lower():
-                query_file = """
-                mutation fileUpdate($files: [FileUpdateInput!]!) {
-                  fileUpdate(files: $files) {
-                    files { id }
-                    userErrors { field message }
-                  }
-                }
-                """
-                variables_file = {
-                    "files": [
-                        {
-                            "id": media_gid,
-                            "filename": new_filename
-                        }
-                    ]
-                }
-                try:
-                    res_file = run_graphql(query_file, variables_file)
-                    errors_file = res_file.get("data", {}).get("fileUpdate", {}).get("userErrors", [])
-                    if errors_file:
-                        print(f"[GraphQL] Errors updating filename for {media_gid}: {errors_file}", file=sys.stderr)
-                    else:
-                        print(f"  + Filename updated: '{base}' -> '{new_filename}'")
-                except Exception as e:
-                    print(f"[GraphQL] Exception updating filename for {media_gid}: {e}", file=sys.stderr)
+            stem = base.rsplit('.', 1)[0].lower()
+            is_ugly_filename = bool(
+                re.match(r'^(img[_-]?\d+|dsc[_-]?\d+|\d{6,}|[0-9a-f]{16,}|image[_-]?\d*)$', stem, re.I)
+                or len(stem) <= 8
+            )
+            if is_ugly_filename:
+                slug = slugify(alt)
+                media_suffix = str(iid)[-6:] if iid else str(int(time.time() * 1000))[-6:]
+                if idx > 0 and f"-view-{idx+1}" not in slug and "-alternate-view" not in slug:
+                    slug = f"{slug[:50].strip('-')}-view-{idx+1}-{media_suffix}"
+                else:
+                    slug = f"{slug[:50].strip('-')}-{media_suffix}"
+                new_filename = f"{slug}.{ext}"
+                if base.lower() != new_filename.lower():
+                    query_file = """
+                    mutation fileUpdate($files: [FileUpdateInput!]!) {
+                      fileUpdate(files: $files) {
+                        files { id }
+                        userErrors { field message }
+                      }
+                    }
+                    """
+                    variables_file = {
+                        "files": [
+                            {
+                                "id": media_gid,
+                                "filename": new_filename
+                            }
+                        ]
+                    }
+                    try:
+                        res_file = run_graphql(query_file, variables_file)
+                        errors_file = res_file.get("data", {}).get("fileUpdate", {}).get("userErrors", [])
+                        if errors_file:
+                            print(f"[GraphQL] Errors updating filename for {media_gid}: {errors_file}", file=sys.stderr)
+                        else:
+                            print(f"  + Filename updated: '{base}' -> '{new_filename}'")
+                    except Exception as e:
+                        print(f"[GraphQL] Exception updating filename for {media_gid}: {e}", file=sys.stderr)
 
     return success
 
@@ -2776,14 +2776,13 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
     if not only_images:
         existing_tags = [t.strip() for t in product.get('tags', '').split(',') if t.strip()]
         smart_tags = _smart_collection_tags_for_product(old_title, product.get('product_type', ''), product.get('tags', ''))
-        extra_tags = ([kw.title() for kw in gsc_kw] if gsc_kw else []) + smart_tags
-        if extra_tags:
-            new_tags = list(dict.fromkeys(existing_tags + extra_tags))
+        if smart_tags:
+            new_tags = list(dict.fromkeys(existing_tags + smart_tags))
             new_tags_str = ', '.join(new_tags)
             if new_tags_str != product.get('tags', ''):
                 prod_updates['tags'] = new_tags_str
                 changes.append({"field": "tags", "before": product.get('tags', ''), "after": new_tags_str})
-                print(f"  + Added tags: {extra_tags}")
+                print(f"  + Added smart collection tags: {smart_tags}")
     if not only_images:
         # ── 1. Title Standardization & SEO Formula ──────────────────────────────
         new_title = standardize_product_title(old_title, product.get('vendor', ''), product.get('product_type', ''))
