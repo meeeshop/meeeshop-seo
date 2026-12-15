@@ -61,7 +61,7 @@ BLOCKED_SUPPLIERS = {
 KNOWN_POPULAR_BRANDS = [
     ("JUDY BLUE", "Judy Blue"),
     ("RISEN", "Risen"),
-    ("YMI", "YMI Jeans"),
+    ("YMI", "YMI"),
     ("EMORY PARK", "Emory Park"),
     ("FLYING TOMATO", "Flying Tomato"),
     ("MKF COLLECTION", "MKF Collection"),
@@ -668,7 +668,7 @@ def generate_feed():
         "id", "title", "description", "link", "image_link", "additional_image_link",
         "video_link", "availability", "price", "condition", "brand", "gtin", "mpn",
         "identifier_exists", "google_product_category", "item_group_id", "gender", "age_group",
-        "color", "size", "custom_label_0", "custom_label_1", "included_destination",
+        "color", "size", "size_system", "custom_label_0", "custom_label_1", "included_destination",
         "shipping"
     ]
     
@@ -763,6 +763,7 @@ def generate_feed():
                 "age_group": DEFAULT_AGE_GROUP,
                 "color": color,
                 "size": size,
+                "size_system": "US" if size else "",
                 "custom_label_0": product_type,
                 "custom_label_1": first_tag,
                 "included_destination": "Shopping_ads,Free_listings",

@@ -775,13 +775,13 @@ def build_meta_desc(title, product_type='', tags='', gsc_keywords=None, body_htm
         templates = [
             f"Shop {clean_title} at MeeeShop — {spec_snippet}. Free US shipping & 7-day returns.",
             f"Discover {clean_title} at MeeeShop featuring {spec_snippet}. Free US shipping & easy 7-day returns.",
-            f"Buy {clean_title} at MeeeShop: {spec_snippet}. Free US shipping over $75 & 7-day returns.",
+            f"Shop {clean_title} at MeeeShop: {spec_snippet}. Free US shipping & 7-day returns.",
         ]
     else:
         templates = [
-            f"Shop {clean_title} at MeeeShop — women's boutique fashion with free US shipping & easy 7-day returns.",
-            f"Discover {clean_title} at MeeeShop. Trendy US women's boutique style with free shipping $75+ & 7-day returns.",
-            f"Get {clean_title} from MeeeShop — flattering women's boutique style with free US shipping & 7-day returns.",
+            f"Shop {clean_title} at MeeeShop — boutique style with free US shipping & easy 7-day returns.",
+            f"Discover {clean_title} at MeeeShop. Curated US boutique fashion with free US shipping & 7-day returns.",
+            f"Get {clean_title} from MeeeShop — effortless boutique style with free US shipping & 7-day returns.",
         ]
 
     desc = templates[idx]
@@ -794,22 +794,33 @@ def build_meta_desc(title, product_type='', tags='', gsc_keywords=None, body_htm
 # ── Image alt text (Google standard: descriptive, ≤125 chars) ─────────────────
 def build_alt(title, variant_hint='', idx=0, product_type='', tags='', gsc_keywords=None):
     """
-    Build highly descriptive, search-intent rich image alt text for US women's fashion.
-    Caps length strictly at 125 chars (Google Image Search standard).
-    Follows Google Search guidelines: natural visual description per image view without word stuffing.
+    Build clean, descriptive image alt text aligned with the product title for Google & Bing Image Search.
+    - Starts with the exact standardized product title
+    - Avoids duplicate color names or size-only tokens (S/M/L/XL)
+    - Truncates cleanly on a word boundary at <=125 chars without keyword stuffing
     """
     cat, word = detect_cat(title, product_type, tags)
-    
-    parts = [title.strip()]
-    if variant_hint and variant_hint.lower() not in ('default', 'default title', ''):
-        parts.append(f"in {variant_hint.strip()}")
-    if idx > 0:
-        parts.append(f"view {idx + 1}")
-    
-    # Extract natural US female fashion intent descriptors from tags/title
+    clean_title = re.sub(r'\s+', ' ', (title or '')).strip()
+    parts = [clean_title]
+
+    hint_clean = (variant_hint or '').strip()
+    is_size_token = bool(re.fullmatch(r'(xxs|xs|s|m|l|xl|xxl|xxxl|\d{1,2}x[lw]?|\d{1,2})', hint_clean, re.I))
+    if (
+        hint_clean
+        and not is_size_token
+        and hint_clean.lower() not in ('default', 'default title', '')
+        and hint_clean.lower() not in clean_title.lower()
+    ):
+        parts.append(f"in {hint_clean}")
+
+    if idx == 1:
+        parts.append("- alternate view")
+    elif idx > 1:
+        parts.append(f"- view {idx + 1}")
+
     tags_str = (tags if isinstance(tags, str) else ", ".join(tags)).lower()
-    full_text = f"{title} {tags_str} {product_type}".lower()
-    
+    full_text = f"{clean_title} {tags_str} {product_type}".lower()
+
     intent_descriptors = []
     if any(k in full_text for k in ['high waist', 'high rise', 'high-waisted']):
         intent_descriptors.append("High-Waisted")
@@ -820,47 +831,32 @@ def build_alt(title, variant_hint='', idx=0, product_type='', tags='', gsc_keywo
     elif any(k in full_text for k in ['oversized', 'relaxed', 'loose']):
         intent_descriptors.append("Relaxed Fit")
 
-    if any(k in full_text for k in ['boho', 'bohemian']):
-        intent_descriptors.append("Boho Style")
-    elif any(k in full_text for k in ['office', 'work', 'blazer']):
-        intent_descriptors.append("Casual Office Outfit")
-    elif any(k in full_text for k in ['summer', 'vacation', 'beach', 'resort']):
-        intent_descriptors.append("Summer Outfit Idea")
-    elif any(k in full_text for k in ['fall', 'winter', 'knit']):
-        intent_descriptors.append("Fall Wardrobe Essential")
-
     base_alt = " ".join(parts)
     if intent_descriptors and intent_descriptors[0].lower() not in base_alt.lower():
-        base_alt += f" - {intent_descriptors[0]}"
-    
-    # Seamlessly integrate ONE top relevant GSC search term if not already present (no raw comma lists)
-    if gsc_keywords:
-        top_kw = (gsc_keywords[0] if isinstance(gsc_keywords, list) and gsc_keywords else str(gsc_keywords)).strip()
-        if top_kw and top_kw.lower() not in base_alt.lower():
-            space_left = 125 - len(base_alt) - len(" - ")
-            if space_left >= len(top_kw):
-                base_alt += f" - {top_kw.title()}"
+        candidate = f"{base_alt} - {intent_descriptors[0]}"
+        if len(candidate) <= 125:
+            base_alt = candidate
 
-    if word.lower() not in base_alt.lower() and len(base_alt) <= 110:
-        base_alt += f" ({word})"
+    if len(base_alt) > 125:
+        base_alt = base_alt[:125].rsplit(' ', 1)[0]
 
-    return base_alt[:125].strip().rstrip('-').strip()
+    return base_alt.strip().rstrip('-').strip()
 
 
 def build_collection_alt(title):
     clean_title = title.strip()
-    alt = f"{clean_title} - US Women's Fashion & Styling Guide Collection"
+    alt = f"{clean_title} Collection | MeeeShop"
     if len(alt) > 125:
-        alt = f"{clean_title} Collection - US Women's Fashion"
-    return alt[:125].strip()
+        alt = clean_title[:125].rsplit(' ', 1)[0]
+    return alt.strip()
 
 
 def build_article_alt(title):
     clean_title = title.strip()
-    alt = f"{clean_title} - US Women's Fashion & Outfit Style Guide"
+    alt = f"{clean_title} | MeeeShop Style Guide"
     if len(alt) > 125:
-        alt = f"{clean_title} - Women's Fashion Style Guide"
-    return alt[:125].strip()
+        alt = clean_title[:125].rsplit(' ', 1)[0]
+    return alt.strip()
 
 
 def find_file_id_by_filename(filename):
@@ -1620,6 +1616,107 @@ def _build_spec_driven_intro(product: dict, cat: str, word: str, existing_bullet
     return f"{s1} {s2}".strip()
 
 
+def _build_specs_table(product: dict, cat: str, existing_bullets: list[str], raw_html: str) -> str:
+    """
+    Build a structured AEO/GEO Key Specifications HTML table using ONLY verified
+    facts from the product's real bullets, description, and Shopify variants.
+    Never fabricates sizing, dimensions, or material claims.
+    """
+    title = (product.get('title') or '').strip()
+    vendor = (product.get('vendor') or '').strip()
+    v_upper = vendor.upper()
+    brand = '' if (not vendor or v_upper in _BLOCKED_DESC_VENDORS) else ('YMI' if v_upper == 'YMI JEANS' else vendor)
+    vctx = _extract_variant_context(product)
+
+    plain_lines = [re.sub(r'\s+', ' ', strip_html(b)).strip() for b in existing_bullets if strip_html(b).strip()]
+    if not plain_lines and raw_html:
+        plain_lines = [ln.strip() for ln in strip_html(raw_html).splitlines() if ln.strip()]
+
+    def _find_spec(pattern: str) -> str:
+        rx = re.compile(pattern, re.I)
+        for ln in plain_lines:
+            if rx.search(ln) and len(ln) <= 140:
+                return ln.rstrip('.')
+        return ''
+
+    rows = []
+    if brand:
+        rows.append(("Brand", brand))
+
+    mat = _find_spec(r'\b(cotton|polyester|spandex|elastane|rayon|linen|denim|vegan leather|faux leather|pu leather|leather|nylon|acrylic|wool|silk|viscose|modal|lyocell|canvas|suede)\b')
+    if mat:
+        rows.append(("Material / Fabric", mat))
+
+    dims = _find_spec(r'(\d+(?:\.\d+)?\s*(?:"|in\b|inch|inches|cm\b|mm\b)|inseam|rise\b|strap drop|length\b|width\b|height\b|depth\b)')
+    if dims and dims != mat:
+        rows.append(("Dimensions / Measurements", dims))
+
+    fit_line = _find_spec(r'\b(true to size|relaxed fit|slim fit|regular fit|oversized|stretchy|stretch|high rise|mid rise|low rise|tummy control|closure|zipper|snap|magnetic|pocket)\b')
+    if fit_line and fit_line not in (mat, dims):
+        rows.append(("Fit &amp; Construction", fit_line))
+
+    care_line = _find_spec(r'\b(machine wash|hand wash|dry clean|tumble dry|lay flat|spot clean|wipe clean)\b')
+    if care_line:
+        rows.append(("Care Instructions", care_line))
+
+    if vctx['size_label']:
+        rows.append(("Available Sizes", vctx['size_label']))
+    if vctx['colors']:
+        rows.append(("Available Colors", ", ".join(vctx['colors'][:6])))
+
+    if len(rows) < 2:
+        return ''
+
+    rows.append(("Shipping &amp; Returns", "Free US Shipping • 7-Day Return Policy"))
+
+    tr_html = "\n".join(
+        f"    <tr><th>{k}</th><td>{v}</td></tr>"
+        for k, v in rows
+    )
+    return f"<h3>Key Specifications</h3>\n<table>\n  <tbody>\n{tr_html}\n  </tbody>\n</table>"
+
+
+def _build_pdp_faq_html(product: dict, cat: str, word: str, existing_bullets: list[str]) -> str:
+    """
+    Build a concise, factual Frequently Asked Questions block (triggers FAQPage JSON-LD)
+    without fabricating sizing or unverified material claims.
+    """
+    title = (product.get('title') or '').strip()
+    vctx = _extract_variant_context(product)
+    qas = []
+
+    if cat == 'Bags':
+        size_or_spec = next(
+            (re.sub(r'\s+', ' ', strip_html(b)).strip().rstrip('.') for b in existing_bullets
+             if re.search(r'(\d+(?:\.\d+)?\s*(?:"|in|cm)|pocket|strap|zip|closure|leather|canvas)', strip_html(b), re.I)),
+            ""
+        )
+        bag_noun = " (purse)" if any(w in title.lower() for w in ("bag", "handbag", "tote", "purse")) else " handbag (purse)"
+        ans1 = (
+            f"The {title}{bag_noun} features {size_or_spec}. Please check the Product Details &amp; Specs section above for full measurements and compartment details."
+            if size_or_spec
+            else f"Please refer to the Product Details &amp; Specs section above for the exact dimensions, closure, and material details of the {title}{bag_noun}."
+        )
+        qas.append((f"What are the specs and features of the {title} purse?", ans1))
+    else:
+        avail_sizes = f" Available sizes for this item: {vctx['size_label']}." if vctx['size_label'] else ""
+        qas.append((
+            f"How should I choose my size for the {title}?",
+            f"Please refer to the size chart and fit details provided in the product description above before selecting your size.{avail_sizes}"
+        ))
+
+    qas.append((
+        f"What is the shipping and return policy for the {title}?",
+        "MeeeShop offers US shipping and a 7-day return policy on eligible items."
+    ))
+
+    items_html = "\n".join(
+        f"  <p><strong>{q}</strong><br>{a}</p>"
+        for q, a in qas
+    )
+    return f"<h3>Frequently Asked Questions</h3>\n{items_html}"
+
+
 def build_description(product, force=False, gsc_keywords=None):
     """Build a concise, deterministic, spec-driven product description (Option 2: zero AI dependency)."""
     title = product['title']
@@ -1643,6 +1740,8 @@ def build_description(product, force=False, gsc_keywords=None):
         preserved = clean_return_policy(cleaned_source)
         if cat in APPAREL_CATEGORIES and not has_size_table(preserved):
             preserved = preserved.strip() + "\n\n" + build_size_chart(word, cat)
+        if 'frequently asked questions' not in preserved.lower():
+            preserved = preserved.strip() + "\n\n" + _build_pdp_faq_html(product, cat, word, existing_bullets)
         return clean_legacy_query_injections(preserved)
 
     intro = _build_spec_driven_intro(product, cat, word, existing_bullets)
@@ -1652,8 +1751,14 @@ def build_description(product, force=False, gsc_keywords=None):
         bullet_items = "\n".join(f"  <li>{b}</li>" for b in existing_bullets)
         body_parts.append(f"<h3>Product Details &amp; Specs</h3>\n<ul>\n{bullet_items}\n</ul>")
 
+    specs_table = _build_specs_table(product, cat, existing_bullets, raw_html)
+    if specs_table and 'key specifications' not in (existing_table or '').lower():
+        body_parts.append(specs_table)
+
     if cat in APPAREL_CATEGORIES:
         body_parts.append(existing_table if existing_table else build_size_chart(word, cat))
+
+    body_parts.append(_build_pdp_faq_html(product, cat, word, existing_bullets))
 
     final_body = "\n\n".join(part for part in body_parts if part and part.strip())
     return clean_legacy_query_injections(clean_return_policy(final_body))
@@ -1918,51 +2023,51 @@ def update_image_alt(pid, iid, alt, src=None, idx=0):
         print(f"[GraphQL] Exception updating image alt for {media_gid}: {e}", file=sys.stderr)
         success = False
 
-    # 2. Update Filename via fileUpdate if src (CDN URL) is provided
+    # 2. Update Filename via fileUpdate only when current filename is non-descriptive (e.g., IMG_1234, UUID, numeric)
     if src and success:
-        # Extract original filename and extension
         clean_url = src.split('?')[0]
         base = clean_url.split('/')[-1]
         if '.' in base:
             ext = base.rsplit('.', 1)[1].lower()
-            # Generate optimized filename slug from the new alt text
-            slug = slugify(alt)
-            # Ensure unique filename by appending a portion of the media image ID
-            media_suffix = str(iid)[-6:] if iid else str(int(time.time() * 1000))[-6:]
-            if idx > 0:
-                slug = f"{slug[:50].strip('-')}-view-{idx+1}-{media_suffix}"
-            else:
-                slug = f"{slug[:50].strip('-')}-{media_suffix}"
-            new_filename = f"{slug}.{ext}"
-            
-            # Always replace old filename with the new clean Google-supported filename if different
-            current_name = base.rsplit('.', 1)[0].lower()
-            if base.lower() != new_filename.lower():
-                query_file = """
-                mutation fileUpdate($files: [FileUpdateInput!]!) {
-                  fileUpdate(files: $files) {
-                    files { id }
-                    userErrors { field message }
-                  }
-                }
-                """
-                variables_file = {
-                    "files": [
-                        {
-                            "id": media_gid,
-                            "filename": new_filename
-                        }
-                    ]
-                }
-                try:
-                    res_file = run_graphql(query_file, variables_file)
-                    errors_file = res_file.get("data", {}).get("fileUpdate", {}).get("userErrors", [])
-                    if errors_file:
-                        print(f"[GraphQL] Errors updating filename for {media_gid}: {errors_file}", file=sys.stderr)
-                    else:
-                        print(f"  + Filename updated: '{base}' -> '{new_filename}'")
-                except Exception as e:
-                    print(f"[GraphQL] Exception updating filename for {media_gid}: {e}", file=sys.stderr)
+            stem = base.rsplit('.', 1)[0].lower()
+            is_ugly_filename = bool(
+                re.match(r'^(img[_-]?\d+|dsc[_-]?\d+|\d{6,}|[0-9a-f]{16,}|image[_-]?\d*)$', stem, re.I)
+                or len(stem) <= 8
+            )
+            if is_ugly_filename:
+                slug = slugify(alt)
+                media_suffix = str(iid)[-6:] if iid else str(int(time.time() * 1000))[-6:]
+                if idx > 0 and f"-view-{idx+1}" not in slug and "-alternate-view" not in slug:
+                    slug = f"{slug[:50].strip('-')}-view-{idx+1}-{media_suffix}"
+                else:
+                    slug = f"{slug[:50].strip('-')}-{media_suffix}"
+                new_filename = f"{slug}.{ext}"
+                if base.lower() != new_filename.lower():
+                    query_file = """
+                    mutation fileUpdate($files: [FileUpdateInput!]!) {
+                      fileUpdate(files: $files) {
+                        files { id }
+                        userErrors { field message }
+                      }
+                    }
+                    """
+                    variables_file = {
+                        "files": [
+                            {
+                                "id": media_gid,
+                                "filename": new_filename
+                            }
+                        ]
+                    }
+                    try:
+                        res_file = run_graphql(query_file, variables_file)
+                        errors_file = res_file.get("data", {}).get("fileUpdate", {}).get("userErrors", [])
+                        if errors_file:
+                            print(f"[GraphQL] Errors updating filename for {media_gid}: {errors_file}", file=sys.stderr)
+                        else:
+                            print(f"  + Filename updated: '{base}' -> '{new_filename}'")
+                    except Exception as e:
+                        print(f"[GraphQL] Exception updating filename for {media_gid}: {e}", file=sys.stderr)
 
     return success
 
@@ -2022,13 +2127,21 @@ JSONLD_SNIPPET = r"""{% comment %}meeeshop-jsonld v3 — auto-generated, do not 
       }
     }
     {%- if template.name == 'product' and product != blank -%}
+    {%- assign schema_brand = product.vendor | strip -%}
+    {%- assign schema_brand_up = schema_brand | upcase -%}
+    {%- if schema_brand == blank or schema_brand_up contains 'WHOLESALE' or schema_brand_up == 'TRENDSI' or schema_brand_up == 'UNKNOWN' or schema_brand_up == 'OTHER' or schema_brand_up == 'DEFAULT' or schema_brand_up == 'MKF DROPSHIP' -%}
+      {%- assign schema_brand = 'MeeeShop' -%}
+    {%- elsif schema_brand_up == 'YMI JEANS' -%}
+      {%- assign schema_brand = 'YMI' -%}
+    {%- endif -%}
     ,{
       "@type": "Product",
       "@id": "{{ shop.url }}/products/{{ product.handle }}",
       "name": {{ product.title | json }},
       "url": "{{ shop.url }}/products/{{ product.handle }}",
       "description": {{ product.description | strip_html | truncate: 500 | json }},
-      "brand": {"@type": "Brand", "name": "MeeeShop"},
+      "brand": {"@type": "Brand", "name": {{ schema_brand | json }}},
+      "audience": {"@type": "PeopleAudience", "suggestedGender": "female"},
       "image": [{% for img in product.images %}"{{ img | image_url: width: 1200 }}"{% unless forloop.last %},{% endunless %}{% endfor %}],
       "offers": [
         {%- for v in product.variants -%}
@@ -2660,14 +2773,13 @@ def process(product, stats, log, existing_mfs=None, force=False, only_images=Fal
     if not only_images:
         existing_tags = [t.strip() for t in product.get('tags', '').split(',') if t.strip()]
         smart_tags = _smart_collection_tags_for_product(old_title, product.get('product_type', ''), product.get('tags', ''))
-        extra_tags = ([kw.title() for kw in gsc_kw] if gsc_kw else []) + smart_tags
-        if extra_tags:
-            new_tags = list(dict.fromkeys(existing_tags + extra_tags))
+        if smart_tags:
+            new_tags = list(dict.fromkeys(existing_tags + smart_tags))
             new_tags_str = ', '.join(new_tags)
             if new_tags_str != product.get('tags', ''):
                 prod_updates['tags'] = new_tags_str
                 changes.append({"field": "tags", "before": product.get('tags', ''), "after": new_tags_str})
-                print(f"  + Added tags: {extra_tags}")
+                print(f"  + Added smart collection tags: {smart_tags}")
     if not only_images:
         # ── 1. Title Standardization & SEO Formula ──────────────────────────────
         new_title = standardize_product_title(old_title, product.get('vendor', ''), product.get('product_type', ''))
