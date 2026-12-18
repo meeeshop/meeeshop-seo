@@ -666,7 +666,7 @@ def generate_feed():
     
     feed_headers = [
         "id", "title", "description", "link", "image_link", "additional_image_link",
-        "video_link", "availability", "price", "condition", "brand", "gtin", "mpn",
+        "video_link", "availability", "price", "sale_price", "condition", "brand", "gtin", "mpn",
         "identifier_exists", "google_product_category", "item_group_id", "gender", "age_group",
         "color", "size", "size_system", "custom_label_0", "custom_label_1", "included_destination",
         "shipping"
@@ -716,7 +716,19 @@ def generate_feed():
             is_available = not management or policy == "continue" or qty > 0
             availability = "in_stock" if is_available else "out_of_stock"
             
-            price = f"{variant.get('price')} USD"
+            raw_price = variant.get("price")
+            raw_compare = variant.get("compare_at_price")
+            try:
+                cur_p = float(raw_price) if raw_price else 0.0
+                cmp_p = float(raw_compare) if raw_compare else 0.0
+            except (TypeError, ValueError):
+                cur_p, cmp_p = 0.0, 0.0
+            if cmp_p > cur_p > 0:
+                price = f"{cmp_p:.2f} USD"
+                sale_price = f"{cur_p:.2f} USD"
+            else:
+                price = f"{raw_price} USD"
+                sale_price = ""
              
             # GTIN validation (Excludes 20-29, 40-49 internal barcode prefixes and coupon codes)
             raw_gtin = variant.get("barcode", "") or ""
@@ -752,6 +764,7 @@ def generate_feed():
                 "video_link": video_link,
                 "availability": availability,
                 "price": price,
+                "sale_price": sale_price,
                 "condition": DEFAULT_CONDITION,
                 "brand": brand,
                 "gtin": gtin_value if has_gtin else "",
